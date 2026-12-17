@@ -180,6 +180,9 @@ void nhl_config_load(const char* config)
             else if (k == "more_leagues") set_default("NHL_MORE_LEAGUES", e.val);   /* #332 */
             else if (k == "league_names") set_default("NHL_LEAGUE_NAMES", e.val);   /* #332: "22=Name;23=Name" */
             else if (k == "more_teams") set_default("NHL_MORE_TEAMS", e.val);       /* #333 (a team pack turns it on too) */
+            else if (k == "team_cap_sort") set_default("NHL_TEAM_CAP_SORT", e.val);   /* #375 */
+            else if (k == "team_cap_crowd") set_default("NHL_TEAM_CAP_CROWD", e.val); /* #375 */
+            else if (k == "team_cap_hats") set_default("NHL_TEAM_CAP_HATS", e.val);   /* #375 */
             else if (k == "usermusic_gain") set_default("NHL_USERMUSIC_GAIN", e.val); /* #320: dB */
         }
     }

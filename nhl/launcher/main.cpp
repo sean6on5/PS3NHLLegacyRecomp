@@ -210,6 +210,15 @@ const int kScaleN = (int)(sizeof kScale / sizeof kScale[0]);
 // [video] shadow_scale / fx_scale choices (#254)
 const MsaaChoice kShadow[] = { { "PS3 (1x)", "1" }, { "High (2x)", "2" }, { "Ultra (4x)", "4" } };
 const MsaaChoice kFx[] = { { "PS3 (half / quarter res)", "1" }, { "High (2x)", "2" }, { "Full resolution", "4" } };
+// [game] team_cap_count choices (#375): label = the value written to the ini
+const char* const kTeamCap[] = { "32", "64", "128", "215", "255" };
+const int kTeamCapN = (int)(sizeof kTeamCap / sizeof kTeamCap[0]);
+static int team_cap_index(int n)   // the largest choice not above n (215 when n is below every choice)
+{
+    int best = 3;
+    for (int i = 0; i < kTeamCapN; i++) if (atoi(kTeamCap[i]) <= n) best = i;
+    return best;
+}
 
 template <size_t N>
 std::vector<const char*> labels_of(const MsaaChoice (&c)[N])
@@ -240,6 +249,9 @@ struct App {
     int team32_season = 5;    // [game] team32_season = 2021 + this (#330, default 2026 = 2026-27)
     bool stock_names = false; // [game] stock_names = 0 (#331, the game's own team names on custom rosters)
     bool more_leagues = false; // [game] more_leagues = 0 (#332, league ids 22-31 for modded rosters)
+    bool team_caps = false;   // [game] team_cap_sort / team_cap_crowd = team_cap_count (#375, default off)
+    bool team_cap_hats = false; // [game] team_cap_hats = team_cap_count (#375)
+    int team_cap_count = 3;   // index into kTeamCap (#375, default 215)
     int um_gain = 2;          // #320: index into kUmGain ([game] usermusic_gain, dB)
     int msaa = 2;            // index into kMsaa (#249)
     int aniso = 4;            // index into kAniso (#252)
@@ -361,6 +373,10 @@ struct App {
         team32_season = std::clamp(atoi(ini.get("game", "team32_season", "2026").c_str()) - 2021, 0, 5);
         stock_names = ini.get("game", "stock_names", "0") == "1";
         more_leagues = ini.get("game", "more_leagues", "0") == "1";
+        { const int s = atoi(ini.get("game", "team_cap_sort", "0").c_str()), c = atoi(ini.get("game", "team_cap_crowd", "0").c_str());
+          team_caps = s > 30 || c > 30;
+          team_cap_hats = atoi(ini.get("game", "team_cap_hats", "0").c_str()) > 30;
+          team_cap_count = team_cap_index(atoi(ini.get("game", "team_cap_count", "215").c_str())); }
         { const int g = atoi(ini.get("game", "usermusic_gain", "12").c_str());
           um_gain = g >= 18 ? 3 : g >= 12 ? 2 : g >= 6 ? 1 : 0; }
         { const int s = atoi(ini.get("video", "msaa", "4").c_str());
@@ -402,6 +418,11 @@ struct App {
         ini.set("game", "team32_season", std::to_string(2021 + team32_season));
         ini.set("game", "stock_names", stock_names ? "1" : "0");
         ini.set("game", "more_leagues", more_leagues ? "1" : "0");
+        { const std::string n = kTeamCap[team_cap_count];   // #375
+          ini.set("game", "team_cap_count", n);
+          ini.set("game", "team_cap_sort", team_caps ? n : "0");
+          ini.set("game", "team_cap_crowd", team_caps ? n : "0");
+          ini.set("game", "team_cap_hats", team_caps && team_cap_hats ? n : "0"); }
         { static const char* const g[] = { "0", "6", "12", "18" }; ini.set("game", "usermusic_gain", g[um_gain & 3]); }
         ini.set("video", "msaa", kMsaa[msaa].value);
         ini.set("video", "aniso", kAniso[aniso].value);
@@ -1001,6 +1022,20 @@ void draw_patch(App& app, float cw)
                               "...). Rosters stay normal unless a team is in a new league; such a roster then needs "
                               "this on. A team pack mod (like the KHL example) turns this on by itself and also "
                               "plays its league in Season. Applies when you press PLAY.", cw);
+    // #375: the PS3 mod's EBOOT team-count patches (tools/nhl_teamcaps.py, nhl/port/nhl_teamcaps.cpp).
+    changed |= ui::toggle_row("Team caps (EBOOT mod)", &app.team_caps,
+                              "The team-count patches of the PS3 mod's EBOOT, built in: every team id below the count "
+                              "gets its own custom crowd (instead of crowd 998), and joins the NHL teams in the "
+                              "alphabetical team lists (Seattle, Vegas and teams in the all-star slots). Same as "
+                              "changing the 1E bytes on the PS3. tools/nhl_teamcaps.py --read-eboot shows the count a "
+                              "modded EBOOT uses. Applies when you press PLAY.", cw);
+    changed |= ui::choice_row("Team caps: team count", &app.team_cap_count, kTeamCap, kTeamCapN,
+                              "How many team ids the caps cover (the game's own count is 30). The PS3 mod uses 215. "
+                              "Applies when you press PLAY.", cw);
+    changed |= ui::toggle_row("Team caps: hat-trick hats", &app.team_cap_hats,
+                              "Also gives every team id below the count its own hat-trick hat texture "
+                              "(rendering/crowd/prop_team_<id>_..._cm.rx2) instead of 998's. The PS3 mod's EBOOT "
+                              "leaves this at 30. Needs Team caps on. Applies when you press PLAY.", cw);
     if (changed) app.save_video();
     ui::gap(20);
 }

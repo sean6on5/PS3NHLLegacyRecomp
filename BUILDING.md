@@ -85,6 +85,8 @@ python -I tools\nhl_t32_bagm.py
 python -I tools\nhl_spu_lift.py
 python -I tools\nhl_hooks.py
 python -I tools\nhl_hooks.py --check
+python -I tools\nhl_teamcaps.py
+python -I tools\nhl_teamcaps.py --check
 ```
 
 The steps do this:
@@ -120,6 +122,14 @@ The steps do this:
     different lifter or EBOOT therefore shows up as an error, not as a hook in the wrong
     place.
   - `--check` must report every hook as present.
+- `nhl_teamcaps.py` (#375) builds in the PS3 mod's EBOOT team-count patches (the team-list
+  sort and custom crowds, plus the optional hat-trick hats). It turns the game's 30 at those
+  sites (and the 32 in the 32-team copy) into a call that reads `[game] team_cap_sort`,
+  `team_cap_crowd` and `team_cap_hats` from `nhl_settings.ini` (launcher: GAME PATCH > Team
+  caps). Unset or 0, the game keeps its own count. It runs last; its `--check` must report 9
+  sites as present. To re-run `nhl_t32_extract.py` on a tree that already has them, run
+  `nhl_teamcaps.py --undo` first. `nhl_teamcaps.py --read-eboot <EBOOT.BIN>` prints the counts a
+  modded EBOOT (plain ELF or fake-signed) uses, as ini lines.
 
 A clean run of these steps on the 1.01 EBOOT (last checked 2026-11-29, all 55 league and team
 hooks) builds an exe that boots like the release one, and its code matches the release tree:
@@ -193,6 +203,7 @@ For development:
 | `tools/nhl_restore_preamble.py` | Restores the hand-written `ppu_recomp.h` preamble |
 | `tools/nhl_t32_lift.py`, `nhl_t32_extract.py` | The 32-team lift and its function copies (#329) |
 | `tools/nhl_t32_bagm.py` | Be a GM 32-team draft fix in the function copies (run after the extract) |
+| `tools/nhl_teamcaps.py` | The PS3 mod's EBOOT team-count patches as settings (#375); `--read-eboot` reads a modded EBOOT's counts |
 | `tools/nhl_hooks_gen.py` | Maintainers: rewrites `nhl_hooks_data.py` after a hook is changed by hand in the lifted code |
 | `tools/nhl_t32_schedules.py`, `nhl_t32_ahl_schedules.py`, `nhl_t32_sched_inc.py` | Fetch the real NHL / AHL calendars into `nhl/t32/*.json` and turn them into `nhl/port/nhl_t32_sched.inc` (both already in the repo) |
 | `tools/nhl_teampack_logos.py` | Team packs: one image per team -> the game's five logo files ([docs/TEAMPACKS.md](docs/TEAMPACKS.md)) |
