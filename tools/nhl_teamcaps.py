@@ -23,7 +23,7 @@ a decrypted 1.01 EBOOT:
          prop_team_<id> textures. Not in the mod's EBOOT; off unless team_cap_hats is set.
 
 A static recompile has no EBOOT bytes to patch at run time, so this pass turns each of those
-constants in the lifted C into nhl_team_cap(<game's value>, <kind>) (nhl/port/nhl_teamcaps.cpp),
+constants in the lifted C into nhl_teamcap_value(<game's value>, <kind>) (nhl/port/nhl_teamcaps.cpp),
 which returns the game's value unless [game] team_cap_sort / team_cap_crowd / team_cap_hats in
 nhl_settings.ini (launcher: GAME PATCH > Team caps) set a larger one. Off, the game runs exactly
 as before. The 32-team copy (nhl/port/nhl_t32_funcs.cpp) gets the same call around its 32.
@@ -61,9 +61,13 @@ SITES = [
     (0x015AB49C, 'hats', 0x3880001E),    # li r4, 30           hat-trick hat texture pick
 ]
 MARK = '[NHL-TEAMCAPS]'
-DECL = 'extern "C" int nhl_team_cap(int game_value, int kind);   /* %s nhl_teamcaps.cpp */' % MARK
+DECL = 'extern "C" int nhl_teamcap_value(int game_value, int kind);   /* %s nhl_teamcaps.cpp */' % MARK
 HEAD = re.compile(r'^(?:static )?void func_([0-9A-F]{8})(_t32)?\(ppu_context\* ctx\) \{')
-CALL = re.compile(r'nhl_team_cap\((0x[0-9A-F]+|\d+), (\d)\)')
+CALL = re.compile(r'nhl_teamcap_value\((0x[0-9A-F]+|\d+), (\d)\)')
+# The first version called it nhl_team_cap, the #333 more-teams variable's name (a compile error in
+# nhl_t32_funcs.cpp). Lines with that call are renamed as they are found.
+OLD_CALL = re.compile(r'\bnhl_team_cap\((0x[0-9A-F]+|\d+), (\d)\)')
+OLD_DECL = 'extern "C" int nhl_team_cap(int game_value, int kind);   /* %s nhl_teamcaps.cpp */' % MARK
 
 
 def imm_c(v):
@@ -94,7 +98,7 @@ def line_matcher(shape, imm):
 
 def replace_in(line, shape, imm, kind):
     lit = imm_c(imm)
-    call = 'nhl_team_cap(%s, %d)' % (lit, KIND[kind])
+    call = 'nhl_teamcap_value(%s, %d)' % (lit, KIND[kind])
     if shape[0] == 'li':
         old = '(int64_t)(int32_t)(%s);' % lit
         new = '(int64_t)(int32_t)(%s);' % call
@@ -186,9 +190,16 @@ def apply_file(path, groups, t32, mode):
             errors += len(sites)
             continue
         s, e = rng
+        for i in (range(max(0, s - 2), e) if mode != 'check' else ()):   # a tree patched by the first version (old name, #375 fix)
+            if OLD_CALL.search(lines[i]):
+                lines[i] = OLD_CALL.sub(r'nhl_teamcap_value(\1, \2)', lines[i])
+                changed = True
+            elif lines[i] == OLD_DECL:
+                lines[i] = DECL
+                changed = True
         for site, kind, shape, imm, index, total in sites:
             tag = '%s 0x%08X (%s)' % (fname, site, kind)
-            call = 'nhl_team_cap(%s, %d)' % (imm_c(imm), KIND[kind])
+            call = 'nhl_teamcap_value(%s, %d)' % (imm_c(imm), KIND[kind])
             plain = line_matcher(shape, imm)
             patched = re.compile(plain.pattern.replace(re.escape(imm_c(imm)), re.escape(call)))
             hits = [i for i in range(s, e) if plain.search(lines[i]) or patched.search(lines[i])]

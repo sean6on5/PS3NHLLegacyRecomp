@@ -2,7 +2,7 @@
  * [NHL local patch #375] Team caps: Sean's PS3 EBOOT team-count patches as settings.
  *
  * tools/nhl_teamcaps.py turns the game's team count (30, or 32 in the 32-team copy) at these
- * sites of the lifted code into nhl_team_cap(<game's value>, <kind>):
+ * sites of the lifted code into nhl_teamcap_value(<game's value>, <kind>):
  *   kind 0 sort   func_0012716C(_t32): the team-list comparator. Ids below the cap come first,
  *                 sorted by city; the rest after. A bigger cap pulls custom / all-star-slot teams
  *                 into the alphabetical NHL group.
@@ -47,7 +47,7 @@ const Caps& caps()
 
 }  // namespace
 
-extern "C" int nhl_team_cap(int game_value, int kind)
+extern "C" int nhl_teamcap_value(int game_value, int kind)
 {
     if (kind < 0 || kind > 2) return game_value;
     const int v = caps().v[kind];
