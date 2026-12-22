@@ -183,6 +183,7 @@ void nhl_config_load(const char* config)
             else if (k == "team_cap_sort") set_default("NHL_TEAM_CAP_SORT", e.val);   /* #375 */
             else if (k == "team_cap_crowd") set_default("NHL_TEAM_CAP_CROWD", e.val); /* #375 */
             else if (k == "team_cap_hats") set_default("NHL_TEAM_CAP_HATS", e.val);   /* #375 */
+            else if (k == "equipment_rules") set_default("NHL_EQUIPMENT_RULES", e.val); /* #376: 1 = the game's league rules */
             else if (k == "usermusic_gain") set_default("NHL_USERMUSIC_GAIN", e.val); /* #320: dB */
         }
     }

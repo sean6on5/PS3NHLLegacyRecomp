@@ -450,6 +450,28 @@ extern "C" int nhl_skip_intro(void)
     if (s_on < 0) { const char* e = std::getenv("NHL_SKIP_INTRO"); s_on = e && *e == '1' ? 1 : 0; }
     return s_on;
 }
+/* [NHL local patch #376] League equipment rules. When the game fills a match's team record it
+ * copies each player's own gear, then overwrites part of it by league:
+ *   func_00216680 (skaters; the user's own Be a Pro player is exempt)
+ *     NHL              a visor, unless the player is in stockplayervisorexempttable; a helmet
+ *                      that takes no visor becomes a Bauer RE-AKT 100
+ *     AHL              CCM helmet, gloves and stick, and a visor
+ *     CHL, Prospects   CCM helmet and gloves, and a visor; under 16 the college helmet and cage
+ *     Norway           teams 131 / 132 in CCM / Easton helmet, gloves and stick
+ *   func_00216E28 (goalies)
+ *     CHL, Prospects   mask type 6 with the team's own mask art
+ * The EQUIPRULES hooks jump over those blocks, so everyone keeps the gear in the roster.
+ * [game] equipment_rules = 1 (NHL_EQUIPMENT_RULES=1) brings the game's rules back. */
+extern "C" int nhl_equip_rules(void)
+{
+    static const int s_on = [] {
+        const char* e = std::getenv("NHL_EQUIPMENT_RULES");
+        const int on = e && *e == '1' ? 1 : 0;
+        std::printf("[equipment] league equipment rules: %s\n", on ? "on (the game's own)" : "off (players wear their roster gear)");
+        return on;
+    }();
+    return s_on;
+}
 /* [NHL local patch #238] Host RefPack decode for in-place streams. func_016040E0 is EA's
  * RefPack decoder (r3 dst, r4 src, r5 src length; returns the unpacked size). When the
  * compressed data sits at the end of the output buffer (dst_end inside the source) it
