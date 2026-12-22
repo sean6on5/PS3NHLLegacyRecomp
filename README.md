@@ -72,6 +72,8 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
 - **32 teams**: Puck Peak's 32-team patch, built in. Seattle and Vegas play in Season and Be a
   GM, with the real NHL and AHL calendar of a season you choose (2021-22 to 2026-27). Your
   roster is converted as it loads.
+- **Broadcast themes** (GAME PATCH page): a mod can ship several scorebugs and pick one by the home
+  team's league. See `docs/BROADCAST_THEMES.md`.
 - **Team caps** (GAME PATCH page): the PS3 mod's EBOOT team-count patches built in. Every team id
   below the count (215 in the mod) gets its own custom crowd instead of crowd 998 and joins the
   NHL teams in the alphabetical team lists; the hat-trick hats can follow too.
