@@ -115,7 +115,8 @@ The steps do this:
   into `nhl/port/spu_avx2/`. This takes a few minutes. `docs/notes/SPU_RECON.md` explains
   the layout.
 - `nhl_hooks.py` re-inserts the port's hooks into the lifted PPU and SPU code: VP6 bridge,
-  heap slack, RefPack, timing steps, native Edge, no-crowd, save-back and skip-intro.
+  heap slack, RefPack, timing steps, native Edge, no-crowd, save-back, skip-intro and the
+  league equipment rules.
   - It also applies the 55 league and team hooks (#332-#339), which are stored as data in
     `tools/nhl_hooks_data.py`.
   - Each of those is applied only to a function whose lifted text has the expected md5. A

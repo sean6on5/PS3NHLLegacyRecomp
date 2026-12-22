@@ -252,6 +252,7 @@ struct App {
     bool team_caps = false;   // [game] team_cap_sort / team_cap_crowd = team_cap_count (#375, default off)
     bool team_cap_hats = false; // [game] team_cap_hats = team_cap_count (#375)
     int team_cap_count = 3;   // index into kTeamCap (#375, default 215)
+    bool equip_rules = false; // [game] equipment_rules = 0 (#376, the game's league gear rules, default off)
     int um_gain = 2;          // #320: index into kUmGain ([game] usermusic_gain, dB)
     int msaa = 2;            // index into kMsaa (#249)
     int aniso = 4;            // index into kAniso (#252)
@@ -377,6 +378,7 @@ struct App {
           team_caps = s > 30 || c > 30;
           team_cap_hats = atoi(ini.get("game", "team_cap_hats", "0").c_str()) > 30;
           team_cap_count = team_cap_index(atoi(ini.get("game", "team_cap_count", "215").c_str())); }
+        equip_rules = ini.get("game", "equipment_rules", "0") == "1";
         { const int g = atoi(ini.get("game", "usermusic_gain", "12").c_str());
           um_gain = g >= 18 ? 3 : g >= 12 ? 2 : g >= 6 ? 1 : 0; }
         { const int s = atoi(ini.get("video", "msaa", "4").c_str());
@@ -423,6 +425,7 @@ struct App {
           ini.set("game", "team_cap_sort", team_caps ? n : "0");
           ini.set("game", "team_cap_crowd", team_caps ? n : "0");
           ini.set("game", "team_cap_hats", team_caps && team_cap_hats ? n : "0"); }
+        ini.set("game", "equipment_rules", equip_rules ? "1" : "0");
         { static const char* const g[] = { "0", "6", "12", "18" }; ini.set("game", "usermusic_gain", g[um_gain & 3]); }
         ini.set("video", "msaa", kMsaa[msaa].value);
         ini.set("video", "aniso", kAniso[aniso].value);
@@ -1036,6 +1039,11 @@ void draw_patch(App& app, float cw)
                               "Also gives every team id below the count its own hat-trick hat texture "
                               "(rendering/crowd/prop_team_<id>_..._cm.rx2) instead of 998's. The PS3 mod's EBOOT "
                               "leaves this at 30. Needs Team caps on. Applies when you press PLAY.", cw);
+    // #376: the EQUIPRULES hooks (tools/nhl_hooks.py), nhl_equip_rules in nhl/port/nhl_hle.cpp.
+    changed |= ui::toggle_row("League equipment rules", &app.equip_rules,
+                              "Off: every player wears the gear set in the roster, in every league. On: the game's own "
+                              "rules, which force visors in the NHL, CCM gear in the AHL and in junior, and team masks "
+                              "on junior goalies. Applies when you press PLAY.", cw);
     if (changed) app.save_video();
     ui::gap(20);
 }

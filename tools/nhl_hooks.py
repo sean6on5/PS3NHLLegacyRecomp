@@ -26,6 +26,8 @@ Hooks:
               (LOCAL_PATCHES #296).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
+  EQUIPRULES  func_00216680 (skaters) / func_00216E28 (goalies): jump over the blocks that force
+              gear by league, unless nhl_equip_rules (nhl_hle.cpp) is on (LOCAL_PATCHES #376).
 
   LEAGUES     the more-leagues / more-teams / team-pack / pack-Season hooks (LOCAL_PATCHES #332-#335) and the
               jersey-name / team-text wrappers (#338, #339): 55 functions, data in nhl_hooks_data.py (written by
@@ -132,6 +134,27 @@ HOOKS = [
         "edits": [
             ("ctx->gpr[3] = vm_read8(ctx->gpr[3] + 0x63);",
              "        if (nhl_skip_intro()) goto loc_00FB4858;   /* [NHL-SKIPINTRO] hand-added: FlowBoot::Start's beq at 0x00FB4834 always taken (step 2, no autosave notice), Puck Peak's intro skip, LOCAL_PATCHES #297 */"),
+        ],
+    },
+    {
+        # The anchor is the first read of the team's league (0x002167C0); the second is inside the skipped block.
+        "name": "EQUIPRULES-SKATER",
+        "marker": "[NHL-EQUIPRULES]",
+        "func": "void func_00216680(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_equip_rules(void);   /* [NHL-EQUIPRULES] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read8(ctx->gpr[25] + 0x8F);",
+             "        if (!nhl_equip_rules()) goto loc_00216D44;   /* [NHL-EQUIPRULES] hand-added: no NHL visor / AHL, CHL, Norway gear rule, LOCAL_PATCHES #376 */"),
+        ],
+    },
+    {
+        "name": "EQUIPRULES-GOALIE",
+        "marker": "[NHL-EQUIPRULES]",
+        "func": "void func_00216E28(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_equip_rules(void);   /* [NHL-EQUIPRULES] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read8(ctx->gpr[23] + 0x8F);",
+             "        if (!nhl_equip_rules()) goto loc_00217008;   /* [NHL-EQUIPRULES] hand-added: no CHL team mask rule, LOCAL_PATCHES #376 */"),
         ],
     },
 ]

@@ -75,6 +75,9 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
 - **Team caps** (GAME PATCH page): the PS3 mod's EBOOT team-count patches built in. Every team id
   below the count (215 in the mod) gets its own custom crowd instead of crowd 998 and joins the
   NHL teams in the alphabetical team lists; the hat-trick hats can follow too.
+- **No league equipment rules** (GAME PATCH page): players wear the gear set in the roster in
+  every league. The game's own rules (NHL visors, CCM gear in the AHL and junior, team masks on
+  junior goalies) are off unless you turn them back on.
 - **Stock team names**: gives a custom roster's teams the game's own names back, so they show
   in game.
 - **New leagues and teams for modders**: league ids 22-31 and team slots 252-510 are free.
