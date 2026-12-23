@@ -24,6 +24,9 @@ Hooks:
   NOCROWD     func_0156905C / func_0145AD30 entry: NHL_NO_CROWD switch (LOCAL_PATCHES #294).
   SAVEBACK    func_00FBBF18 entry: back out of the save list without the failed-load dialog
               (LOCAL_PATCHES #296).
+  STADIUMROWS func_00197698, STADIUMGET func_0018F6C0, STADIUMSET func_0018DDA8, STADIUMDEF func_00193158
+              entries, STADIUMTYPE / STADIUMPICK func_0021B048 (nhl_stadium.cpp): the Stadium row on Play
+              Now's Game Settings page and the arena a match is set up with (LOCAL_PATCHES #383).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -122,6 +125,66 @@ HOOKS = [
         "edits": [
             ("void func_00FBBF18(ppu_context* ctx) {",
              "        if (cellSaveData_take_list_back() && (int32_t)vm_read32(ctx->gpr[3] + 0x28) == 1) { vm_write32(vm_read32(vm_read32(ctx->gpr[3] + 0x18) + 0x4C) + 0x10, 1); vm_write32(ctx->gpr[3] + 0x20, 1); return; }   /* [NHL-SAVEBACK] hand-added: backed out of the save list: answer Cancel (button 1) to the failed-load dialog without opening it, func_00FAF848 polls it next update, LOCAL_PATCHES #296 */"),
+        ],
+    },
+    {
+        "name": "STADIUMROWS",
+        "marker": "[NHL-STADIUMROWS]",
+        "func": "void func_00197698(ppu_context* ctx) {",
+        "before_func": 'extern "C" void nhl_stadium_rows(uint32_t mode, uint32_t page);   /* [NHL-STADIUMROWS] */',
+        "edits": [
+            ("void func_00197698(ppu_context* ctx) {",
+             "        nhl_stadium_rows((uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5]);   /* [NHL-STADIUMROWS] hand-added: the Stadium row on Play Now's Game Settings page, LOCAL_PATCHES #383 */"),
+        ],
+    },
+    {
+        "name": "STADIUMGET",
+        "marker": "[NHL-STADIUMGET]",
+        "func": "void func_0018F6C0(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_stadium_get(ppu_context* ctx);   /* [NHL-STADIUMGET] */',
+        "edits": [
+            ("void func_0018F6C0(ppu_context* ctx) {",
+             "        if (nhl_stadium_get(ctx)) return;   /* [NHL-STADIUMGET] hand-added: the Stadium row on Play Now's Game Settings page, LOCAL_PATCHES #383 */"),
+        ],
+    },
+    {
+        "name": "STADIUMSET",
+        "marker": "[NHL-STADIUMSET]",
+        "func": "void func_0018DDA8(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_stadium_set(ppu_context* ctx);   /* [NHL-STADIUMSET] */',
+        "edits": [
+            ("void func_0018DDA8(ppu_context* ctx) {",
+             "        if (nhl_stadium_set(ctx)) return;   /* [NHL-STADIUMSET] hand-added: the Stadium row on Play Now's Game Settings page, LOCAL_PATCHES #383 */"),
+        ],
+    },
+    {
+        "name": "STADIUMDEF",
+        "marker": "[NHL-STADIUMDEF]",
+        "func": "void func_00193158(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_stadium_default(ppu_context* ctx);   /* [NHL-STADIUMDEF] */',
+        "edits": [
+            ("void func_00193158(ppu_context* ctx) {",
+             "        if (nhl_stadium_default(ctx)) return;   /* [NHL-STADIUMDEF] hand-added: the Stadium row on Play Now's Game Settings page, LOCAL_PATCHES #383 */"),
+        ],
+    },
+    {
+        "name": "STADIUMTYPE",
+        "marker": "[NHL-STADIUMTYPE]",
+        "func": "void func_0021B048(ppu_context* ctx) {",
+        "before_func": 'extern "C" void nhl_stadium_type(uint32_t match, uint32_t full);   /* [NHL-STADIUMTYPE] */',
+        "edits": [
+            ("void func_0021B048(ppu_context* ctx) {",
+             "        nhl_stadium_type((uint32_t)ctx->gpr[4], (uint32_t)ctx->gpr[5]);   /* [NHL-STADIUMTYPE] hand-added: a Play Now match's type before it is set up again, LOCAL_PATCHES #383 */"),
+        ],
+    },
+    {
+        "name": "STADIUMPICK",
+        "marker": "[NHL-STADIUMPICK]",
+        "func": "void func_0021B048(ppu_context* ctx) {",
+        "before_func": 'extern "C" void nhl_stadium_pick(ppu_context* ctx);   /* [NHL-STADIUMPICK] */',
+        "edits": [
+            ("loc_0021B750:",
+             "        nhl_stadium_pick(ctx);   /* [NHL-STADIUMPICK] hand-added: the chosen stadium over the home team's arena, LOCAL_PATCHES #383 */"),
         ],
     },
     {

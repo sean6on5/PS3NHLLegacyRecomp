@@ -128,6 +128,8 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   options; GAME PATCH has the changes to the game itself. Settings are saved to
   `nhl_settings.ini`.
 - **Mods**: install, enable or disable, and reorder mods.
+- **Stadium** (Play Now, Game Settings, in the game): play in any arena of the loaded roster, whoever the home
+  team is. The Winter Classic stadiums (Heinz Field, Philadelphia Ballpark) are first in the list.
 - **Report a problem**: builds one zip with your note, your PC's specs (CPU, GPU and
   Windows version), the settings, the last two game logs and any F9 frame captures.
   You choose where to send it.
