@@ -9,8 +9,9 @@ the game's own archives. Needs numpy and an ffmpeg with the xma1 decoder. The re
 <mod folder>/USRDIR/audio/... for the launcher's mods list. No game data is part of this script.
 
 2K8 is another engine, so unlike NHL 14's files (nhl_commentary_port.py) nothing can be copied over. Kept
-from Legacy are its triggers and scripts, which decide what is worth saying. Replaced is what a speech
-event answers with: nhl_2k8_commentary_map.txt lists 2K8's lines for each event, and this script writes
+from Legacy are its triggers and scripts, which decide what is worth saying; only three contexts change,
+see OPENING_FACEOFFS. Replaced is what a speech event answers with: nhl_2k8_commentary_map.txt lists 2K8's
+lines for each event, and this script writes
 
   sentencedata.bin   event -> sentences, a sentence -> phrases with their parameters
   graffitidata.bin   phrase / player / team / period / score / penalty -> sample numbers
@@ -53,6 +54,13 @@ WINNIPEG, JETS, ARIZONA = 1, 107, 22    # 2K8 has Atlanta at 1, and Phoenix at 2
 PLAIN_NAME = 7310
 # line groups that may speak a first name: only for the very same player
 FULL_NAME = {7000, 7190, 7450, 7451, 7470, 7471, 7480}
+# Legacy announces only the first period before its face-off. Three of its contexts for face-offs that are
+# switched off (condition _FALSE) get these conditions instead, and thereby call the other periods. The priority
+# is that of the first period's call. An overtime does not have to start at 20:00, so it goes by "once a game".
+OPENING_FACEOFFS = {"PP_SETUP_1SHOT_PER_NO_GOALS": ("Time_pregame", "Period_2nd", "clock_stopped"),
+                    "Fight_Effect_Was_Winning_Still_Winning": ("Time_pregame", "Period_3rd", "clock_stopped"),
+                    "Fight_Effect_Was_Losing_Now_Winning": ("Period_any_OT", "+_Context_RUN_ONCE", "clock_stopped")}
+OPENING_PRIORITY = 400
 
 
 # ---- NHL 2K8's archive -------------------------------------------------------------------------------
@@ -442,7 +450,14 @@ class Phrases:
             for i, hi in enumerate(highs):
                 if hi < 10:
                     out[hi * 10 + lo,] = (("lines", start + i),)
-        return Phrase("SCORE", ("recap_score",), out)
+        return out
+
+    def scoreless(self):
+        """0-0 by period: "No score here in the first" and so on"""
+        out = {}
+        for g, label in ((9401, "FIRST_PERIOD"), (9402, "SECOND_PERIOD"), (9403, "THIRD_PERIOD")):
+            out[0, self.value["period"][label]] = tuple(("lines", c) for c in self.group(str(g)))
+        return Phrase("SCORELESS", ("recap_score", "period"), out)
 
     def rivalry(self):
         out = {}
@@ -478,7 +493,11 @@ class Phrases:
                 n = int(m[2])
                 p = {"P": self.names, "S": self.said_by_name, "K": self.nickname}[m[1]](n) if m[1] != "T" else self.said_by_team(n, m[3])
             elif token == "SCORE":
-                p = self.score()
+                p = Phrase(token, ("recap_score",), self.score())
+            elif token == "SCORE+":
+                p = Phrase(token, ("recap_score",), {v: c for v, c in self.score().items() if v != (0,)})
+            elif token == "SCORELESS":
+                p = self.scoreless()
             elif token == "RIVALRY":
                 p = self.rivalry()
             elif token == "_":
@@ -503,8 +522,8 @@ class Phrases:
         return [[self.get(w) for w in words]]
 
 
-def read_map(path, phrases, events):
-    """event -> [(priority, [phrase])]"""
+def read_map(path, phrases, events, spoken):
+    """event -> [(priority, [phrase])]; spoken: the events Legacy has lines for, all that a pattern without + reaches"""
     rules = []
     for no, line in enumerate(open(path, encoding="utf-8"), 1):
         line = line.strip()
@@ -519,7 +538,7 @@ def read_map(path, phrases, events):
     out, hit = {}, set()
     for name in events:
         for no, patterns, right in rules:
-            fits = [p for p in patterns if fnmatchcase(name, p)]
+            fits = [p for p in patterns if fnmatchcase(name, p.lstrip("+")) and (name in spoken or p[0] == "+")]
             if not fits:
                 continue
             hit |= {(no, p) for p in fits}
@@ -617,7 +636,7 @@ def build(mapped, events, legacy, param_id, sample):
     number, graffiti, out = {}, defaultdict(set), {}
     for name, sentences in mapped.items():
         # the repetition pool Legacy uses for this kind of event; 1 is the general one (names, pauses)
-        pools = Counter(pool for _, words in legacy[name] for pool, _ in words if pool != 1)
+        pools = Counter(pool for _, words in legacy.get(name, ()) for pool, _ in words if pool != 1)
         pool = pools.most_common(1)[0][0] if pools else 1
         rows = []
         for priority, phrases in sentences:
@@ -637,6 +656,38 @@ def build(mapped, events, legacy, param_id, sample):
             rows.append((priority, words))
         out[name] = rows
     return out, {k: tuple(sorted(v)) for k, v in graffiti.items()}
+
+
+def rebuild_faceoffs(d):
+    """contexts.bin with the contexts of OPENING_FACEOFFS rebuilt in place.
+
+    A table {number, record} stands right before the first record. Record: [1] priority, [2] conditions << 24 |
+    groups << 16 | probability, [12] list of conditions, [13] list of groups, [14] name. Condition: arguments,
+    their list, script, name. The conditions used here have no arguments."""
+    need(d[:8] == b"CTX0PS30", "not a context table")
+    d, count, words = bytearray(d), u32(d, 0x10), u32(d, 0x28)
+    table = next((o for o in range(0x30, len(d) - 8, 4) if not u32(d, o) and u32(d, o + 4) == o + 8 * count), None)
+    need(table, "contexts.bin: no table of contexts")
+    records = [u32(d, table + 8 * i + 4) for i in range(count)]
+    found, scripts = {}, {}
+    for o in records:
+        listed = u32(d, o + 48)
+        conditions = [u32(d, listed + 4 * k) for k in range(d[o + 8])]
+        found.setdefault(cstr(d, u32(d, o + 56)), (o, conditions))
+        for c in conditions:
+            if not u32(d, c):
+                scripts.setdefault(cstr(d, words + u32(d, c + 12)), bytes(d[c:c + 16]))
+    for name, wanted in OPENING_FACEOFFS.items():
+        need(name in found and all(w in scripts for w in wanted), f"contexts.bin: {name} or its conditions not found")
+        o, conditions = found[name]
+        need(len(conditions) >= len(wanted) and bytes(d[conditions[0]:conditions[0] + 16]) == scripts["_FALSE"],
+             f"contexts.bin: {name} is not the switched off context expected")
+        for c, w in zip(conditions, wanted):
+            d[c:c + 16] = scripts[w]
+        struct.pack_into(">I", d, o + 4, OPENING_PRIORITY)
+        d[o + 8], d[o + 9] = len(wanted), 0         # in no group, so that nothing else counts as said
+        struct.pack_into(">I", d, o + 52, 0xFFFFFFFF)
+    return bytes(d)
 
 
 def pack_sbr(head, sizes):
@@ -721,8 +772,9 @@ def main():
     param_id = {name: pid for pid, (name, _) in params.items()}
     sen = Sentences(legacy("speech", "pbp_eng_sentencedata.bin"))
     phrases = Phrases(src, names, firsts, params)
-    mapped = read_map(a.map, phrases, {n: events[n] for n in sen.events})
-    print(f"events with a line: {len(mapped)} of {len(sen.events)}")
+    mapped = read_map(a.map, phrases, events, set(sen.events))
+    extra = len(mapped.keys() - sen.events.keys())
+    print(f"events with a line: {len(mapped) - extra} of the {len(sen.events)} Legacy speaks, and {extra} more")
     spoken = {v for (v,) in phrases.get("P1").clips}
     print(f"players with a spoken name: {sum(x in spoken for x, _ in names.players)} of {len(names.players)}")
 
@@ -755,6 +807,7 @@ def main():
     g = Graffiti(files["pbp_eng_graffitidata.bin"])
     legacy_events = sen.events
     sen.events, g.map = build(mapped, events, legacy_events, param_id, sample)
+    files["pbp_eng_contexts.bin"] = rebuild_faceoffs(files["pbp_eng_contexts.bin"])
     files["pbp_eng_sentencedata.bin"] = sen.pack()
     files["pbp_eng_graffitidata.bin"] = g.pack()
     files["pbp_eng_samples.sbr"] = pack_sbr(files["pbp_eng_samples.sbr"], sizes)
