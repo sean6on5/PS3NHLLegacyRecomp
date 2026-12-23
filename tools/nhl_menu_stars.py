@@ -35,6 +35,9 @@ MENU = "fe/ion/game/menus/mainmenuitems.big"
 TEMPLATE = "fe/ion/artassets/playermenubackgrounds/0_0.big"      # an archive with one picture
 STARS = "artAssets/mainMenuStars/"
 W, H = 1280, 720
+# The game shows the background at 92% (measured in game: a 1280x720 picture left a border), so about 1391x783 of it
+# is on screen. The pictures are drawn at this size, centred, with 2% to spare.
+FIT = 1.11
 # the studio's pieces: everything in the background but the picture's holder and the shadow behind the menu
 STUDIO = ["mcIceTop", "mcIceBottom", "mcBlueBackgroundReflectionMask", "mcBlueBackgroundReflection", "mcTvComponent",
           "mcTvComponent2", "mcLights", "mcVideoLines", "mcWallOverlay", "mcWallOverlay2", "mcColorBottom",
@@ -215,7 +218,8 @@ def patch_background(entries, geometry, backdrop, count, hold):
     skip = Label()
     frames = int(round(hold * 60))
     zoom = 0.05                                                    # over the picture's whole time on screen
-    x, y = -10, 0                                                  # the background sits at x = 10
+    x, y = -10 - W / 2 * (FIT - 1), -H / 2 * (FIT - 1)             # the background sits at x = 10
+    small, big = round(100 * FIT), round(100 * (FIT + zoom))
     bodies = {
         # The studio out of sight, then the first picture (or the next one, when the menu is refreshed).
         "_StarStart": sum((c.set(c.get(this, m), "_visible", c.op("PushFalse")) for m in STUDIO), [])
@@ -230,10 +234,10 @@ def patch_background(entries, geometry, backdrop, count, hold):
                  + c.const(".swf") + c.op("Add2"),
                  c.call(c.get(c.var("cafe"), "utility", "Delegate"), "Create", this, c.get(this, "_StarShow")), pop=True),
         "_StarShow": c.set(this, "mStarBusy", c.op("PushFalse"))
-        + sum((kill(p) + c.set(pic, p, c.num(v)) for p, v in (("_xscale", 100), ("_yscale", 100), ("_x", x), ("_y", y))), [])
+        + sum((kill(p) + c.set(pic, p, c.num(v)) for p, v in (("_xscale", small), ("_yscale", small), ("_x", round(x)), ("_y", round(y)))), [])
         + sum((animate(p, v, frames + 90, "linear") for p, v in (
-            ("_xscale", int(100 * (1 + zoom))), ("_yscale", int(100 * (1 + zoom))),
-            ("_x", int(x - W / 2 * zoom)))), [])              # from the top edge, so no head is cut off
+            ("_xscale", big), ("_yscale", big),
+            ("_x", round(x - W / 2 * zoom)))), [])              # from the top edge, so no head is cut off
         + animate("_alpha", 100, 40, "linear", "_StarHold"),
         "_StarHold": animate("_alpha", 0, 30, "linear", "_StarLoad", frames),
     }
@@ -277,7 +281,7 @@ def patch_background(entries, geometry, backdrop, count, hold):
     geom = apt.u(apt.char(shape) + 32) + 1                         # entry N belongs to character N - 1
     textures = wall_textures(e[str(geom)])
     # the whole screen, from the wall's own place inside the background
-    box = x - wx, y - wy, x - wx + W, y - wy + H
+    box = x - wx, y - wy, x - wx + W * FIT, y - wy + H * FIT
     e[str(geom)] = quad(geometry, *box, 1024, 512, textures[0])
     struct.pack_into(">4f", apt.d, apt.char(shape) + 16, *box)
     for i, t in enumerate(textures):
