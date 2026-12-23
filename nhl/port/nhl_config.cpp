@@ -165,6 +165,7 @@ void nhl_config_load(const char* config)
              * end / cinematics on two vblanks a frame (and times them by measured dt), so they run at
              * 60 with correct speed; matches keep their fixed 30 Hz tick. */
             else if (k == "hz60") set_default("RSX_VBLANK_HZ", e.val == "1" ? "119.88" : "59.94");
+            else if (k == "broadcast_look") set_default("NHL_BROADCAST_LOOK", e.val);   /* #382: off 70s 80s 90s 00s */
             else if (k == "frame_cap") frame_cap30 = e.val == "30";
             else if (k == "edge_native") set_default("NHL_EDGE_NATIVE", e.val);     /* #293 */
             else if (k == "no_crowd") set_default("NHL_NO_CROWD", e.val);           /* #295 */

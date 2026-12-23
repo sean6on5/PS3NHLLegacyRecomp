@@ -102,6 +102,7 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
 | Shadow quality | PS3, High (2x), Ultra (4x) shadow maps |
 | Lighting and effects | PS3 (half/quarter-res), High, Full-resolution glow/DOF/player lighting |
 | Ice light on players | On (as the PS3), or off for flatter jerseys |
+| Broadcast Look | Off, or matches as on a TV of the 70s, the 80s/90s or the 00s (F10 switches in the game) |
 | Display | Fullscreen/window (F11), variable refresh rate (FreeSync/G-SYNC), 60 fps menus and cutscenes |
 
 ### Performance options

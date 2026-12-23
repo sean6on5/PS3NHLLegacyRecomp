@@ -199,6 +199,7 @@ add_executable(${PROJECT_NAME}
     nhl_t32_roster.cpp # NHL: the season switch: rosters made 32-team for a season as they load (#330)
     nhl_groups.cpp     # NHL: Season groups (conferences / divisions) for pack leagues (#335)
     nhl_teamcaps.cpp   # NHL: team caps, the PS3 mod's EBOOT team-count patches as settings (#375)
+    nhl_look.cpp       # NHL: Broadcast Look, matches as on a TV of the 70s / 80s-90s / 00s (#382)
     nhl_edge.c      # NHL: Edge Geometry job recon (#268)
     nhl_edge_native.c  # NHL: native Edge decompress + skin + compress (#292)
     nhl_eal3.c      # NHL: EALayer3 decoder job recon + corpus capture (#304)
