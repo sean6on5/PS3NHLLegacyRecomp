@@ -102,7 +102,6 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
 | Shadow quality | PS3, High (2x), Ultra (4x) shadow maps |
 | Lighting and effects | PS3 (half/quarter-res), High, Full-resolution glow/DOF/player lighting |
 | Ice light on players | On (as the PS3), or off for flatter jerseys |
-| Broadcast Look | Off, or matches as on a TV of the 70s, the 80s/90s or the 00s (F10 switches in the game) |
 | Display | Fullscreen/window (F11), variable refresh rate (FreeSync/G-SYNC), 60 fps menus and cutscenes |
 
 ### Performance options
@@ -129,6 +128,8 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   options; GAME PATCH has the changes to the game itself. Settings are saved to
   `nhl_settings.ini`.
 - **Mods**: install, enable or disable, and reorder mods.
+- **Broadcast Look** (Visual Settings, in the game): shows matches as a TV of the 70s, the 80s/90s or the 00s would
+  have. Off by default; F10 switches between the looks during a match.
 - **Report a problem**: builds one zip with your note, your PC's specs (CPU, GPU and
   Windows version), the settings, the last two game logs and any F9 frame captures.
   You choose where to send it.

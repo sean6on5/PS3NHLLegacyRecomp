@@ -210,7 +210,6 @@ const int kScaleN = (int)(sizeof kScale / sizeof kScale[0]);
 // [video] shadow_scale / fx_scale choices (#254)
 const MsaaChoice kShadow[] = { { "PS3 (1x)", "1" }, { "High (2x)", "2" }, { "Ultra (4x)", "4" } };
 const MsaaChoice kFx[] = { { "PS3 (half / quarter res)", "1" }, { "High (2x)", "2" }, { "Full resolution", "4" } };
-const MsaaChoice kLook[] = { { "Off", "off" }, { "70s and earlier", "70s" }, { "80s and 90s", "80s" }, { "00s", "00s" } };   // #382
 // [game] team_cap_count choices (#375): label = the value written to the ini
 const char* const kTeamCap[] = { "32", "64", "128", "215", "255" };
 const int kTeamCapN = (int)(sizeof kTeamCap / sizeof kTeamCap[0]);
@@ -258,7 +257,6 @@ struct App {
     int aniso = 4;            // index into kAniso (#252)
     int rscale = 0;           // index into kScale (#253)
     int shadow = 1, fx = 2;   // indices into kShadow / kFx (#254)
-    int look = 0;             // index into kLook ([video] broadcast_look, #382, default off)
     std::string status;       // home-screen message
     bool crashed = false;     // status is about a game crash: offer the report
     std::string last_log;     // err log of the latest run
@@ -388,8 +386,6 @@ struct App {
         { const std::string s = ini.get("video", "render_scale", "native");
           rscale = 0;
           for (int i = 0; i < kScaleN; i++) if (s == kScale[i].value) rscale = i; }
-        { const std::string s = ini.get("video", "broadcast_look", "off");
-          look = s == "70s" ? 1 : s == "80s" || s == "90s" ? 2 : s == "00s" ? 3 : 0; }
         { const int s = atoi(ini.get("video", "shadow_scale", "2").c_str()); shadow = s >= 4 ? 2 : s >= 2 ? 1 : 0; }
         { const int f = atoi(ini.get("video", "fx_scale", "4").c_str()); fx = f >= 4 ? 2 : f >= 2 ? 1 : 0; }
         screen = install_complete(install.wstring()) ? Screen::Home : Screen::Setup;
@@ -433,7 +429,6 @@ struct App {
         ini.set("video", "render_scale", kScale[rscale].value);
         ini.set("video", "shadow_scale", kShadow[shadow].value);
         ini.set("video", "fx_scale", kFx[fx].value);
-        ini.set("video", "broadcast_look", kLook[look].value);
         ini.save(ini_path().wstring(), "; NHL Legacy native settings. Written by NHLLauncher; hand edits are kept.");
     }
 
@@ -955,7 +950,7 @@ void draw_graphics(App& app, float cw)
 
     ui::section("QUALITY");
     static const std::vector<const char*> scale = labels_of(kScale), shadow = labels_of(kShadow), fx = labels_of(kFx),
-                                          msaa = labels_of(kMsaa), aniso = labels_of(kAniso), look = labels_of(kLook);
+                                          msaa = labels_of(kMsaa), aniso = labels_of(kAniso);
     changed |= ui::choice_row("Render resolution", &app.rscale, scale.data(), (int)scale.size(),
                               "Native renders the game at your screen's resolution (the PS3 used 720p). Above native "
                               "looks even smoother but costs more GPU. If a weak GPU struggles, try 480p or 360p. "
@@ -975,12 +970,6 @@ void draw_graphics(App& app, float cw)
     changed |= ui::toggle_row("Ice light on players", &app.ice_bounce,
                               "Light bouncing up from the ice onto the players' jerseys and gear, as on the PS3. Off "
                               "gives darker, flatter jerseys (a matter of taste). Applies when you press PLAY.", cw);
-
-    changed |= ui::choice_row("Broadcast Look", &app.look, look.data(), (int)look.size(),
-                              "Shows matches as a TV of the time would have: a faded, noisy tube for the 70s, a colour "
-                              "tube for the 80s and 90s, an early flat screen for the 00s. Covers the scorebug and "
-                              "the pause menu too; the main menus stay as they are. F10 in the game switches between "
-                              "them. Applies when you press PLAY.", cw);
 
     ui::section("AUDIO");
     static const char* const um_gain[] = { "Game default", "Loud (+6 dB)", "Louder (+12 dB)", "Loudest (+18 dB)" };

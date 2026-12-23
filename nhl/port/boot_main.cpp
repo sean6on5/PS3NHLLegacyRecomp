@@ -2008,7 +2008,7 @@ int main(int argc, char** argv)
     nhl_teampacks_boot();     /* [NHL local patch #333] mods' team packs (USRDIR/teampacks): turn the next two on */
     nhl_more_leagues_boot();  /* [NHL local patch #332] 5-bit league ids (off unless [game] more_leagues) */
     nhl_more_teams_boot();    /* [NHL local patch #333] more teams (off unless [game] more_teams or a team pack) */
-    nhl_look_boot();     /* [NHL local patch #382] Broadcast Look (off unless [video] broadcast_look or F10) */
+    nhl_look_boot();     /* [NHL local patch #382] Broadcast Look (Visual Settings row, F10) */
     nhl_roster_boot();   /* [NHL local patch #328] more jersey slots + roster resize */
 
     derive_vfs_root(elf);
