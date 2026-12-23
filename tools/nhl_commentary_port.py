@@ -330,6 +330,9 @@ def main():
     ap.add_argument("--nhl14", required=True, help="NHL 14 export folder (has audio/ and db/)")
     ap.add_argument("--legacy", required=True, help="unmodified NHL Legacy export folder")
     ap.add_argument("--out", required=True, help="mod folder to create")
+    ap.add_argument("--team", nargs="?", const="thorne", metavar="NAME",
+                    help="write USRDIR/commentary/NAME/audio (default %(const)s), for the game's Commentary Team "
+                         "setting, instead of replacing the game's own announcers")
     ap.add_argument("--sbs", help="NHL 14's pbp_eng_samples.sbs, when it is not in the export")
     ap.add_argument("--no-audio", action="store_true", help="skip copying the (1.1 GB) .sbs")
     a = ap.parse_args()
@@ -369,7 +372,7 @@ def main():
     kw = load(a.legacy, "speech", "pbp_eng_keywords.bin")
     files["pbp_eng_keywords.bin"] = bytes(kw[:0x10]) + struct.pack(">5I", 2, 0x7FFFFFFE, 1, 0x7FFFFFFF, 1)
 
-    out = os.path.join(a.out, "USRDIR", "audio")
+    out = os.path.join(a.out, "USRDIR", *(["commentary", a.team] if a.team else []), "audio")
     for sub in ("speech", "context"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
     for name, d in files.items():

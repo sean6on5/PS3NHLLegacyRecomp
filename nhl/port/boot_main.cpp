@@ -1884,6 +1884,7 @@ extern "C" void nhl_stock_names_boot(void); /* nhl_t32.cpp, #331 */
 extern "C" void nhl_more_leagues_boot(void); /* nhl_t32.cpp, #332 */
 extern "C" void nhl_more_teams_boot(void);   /* nhl_t32.cpp, #333 */
 extern "C" void nhl_teampacks_boot(void);    /* nhl_roster.cpp, #333 team packs */
+extern "C" void nhl_commentary_boot(void);   /* nhl_commentary.cpp, #381 */
 extern "C" int32_t cellSaveData_set_scratch_region(uint32_t base, uint32_t size);   /* cellSaveData.c */
 extern "C" int32_t cellGame_set_scratch_region(uint32_t base, uint32_t size);       /* cellGame.c */
 
@@ -2008,6 +2009,7 @@ int main(int argc, char** argv)
     nhl_more_leagues_boot();  /* [NHL local patch #332] 5-bit league ids (off unless [game] more_leagues) */
     nhl_more_teams_boot();    /* [NHL local patch #333] more teams (off unless [game] more_teams or a team pack) */
     nhl_roster_boot();   /* [NHL local patch #328] more jersey slots + roster resize */
+    nhl_commentary_boot();   /* [NHL local patch #381] Commentary Team (USRDIR/commentary); after the others that set ps3_fs_guest_override */
 
     derive_vfs_root(elf);
     printf("[boot] VFS root: %s\n", ppu_vfs_root);

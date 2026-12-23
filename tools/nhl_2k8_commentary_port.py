@@ -791,6 +791,9 @@ def main():
     ap.add_argument("--nhl2k8", required=True, help="NHL 2K8 (Xbox 360) folder with the files 0A..0H")
     ap.add_argument("--legacy", required=True, help="unmodified NHL Legacy export folder (audio/ and db/)")
     ap.add_argument("--out", required=True, help="mod folder to create")
+    ap.add_argument("--team", nargs="?", const="cole", metavar="NAME",
+                    help="write USRDIR/commentary/NAME/audio (default %(const)s), for the game's Commentary Team "
+                         "setting, instead of replacing the game's own announcers")
     ap.add_argument("--map", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "nhl_2k8_commentary_map.txt"))
     ap.add_argument("--cache", help="folder for converted clips (default: <out>_cache)")
     ap.add_argument("--ffmpeg", default="ffmpeg")
@@ -831,7 +834,7 @@ def main():
     if chunks is None:
         sys.exit(3)
 
-    out = os.path.join(a.out, "USRDIR", "audio")
+    out = os.path.join(a.out, "USRDIR", *(["commentary", a.team] if a.team else []), "audio")
     for sub in ("speech", "context"):
         os.makedirs(os.path.join(out, sub), exist_ok=True)
     sizes = {}
