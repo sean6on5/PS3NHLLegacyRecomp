@@ -16,13 +16,30 @@
  *                  penalties on. Rule 11 ("hero") is saved with the others and nothing reads it, so
  *                  it holds the choice: 0 = the game's own check, 1 = on, 2 = off. Its descriptor is
  *                  97, a leftover with id -1 that is on no page.
- * The online modes (their list has descriptor 206) keep the game's rows. */
+ * The online modes (their list has descriptor 206) keep the game's rows.
+ *
+ * [#385] Rules by decade. A mod may ship USRDIR/rules/rules.ini, the two rules per home league (and,
+ * over that, per home team), for mods whose leagues are decades:
+ *   [leagues]                                  [teams]
+ *   0 = two_line off, trapezoid on             252 = two_line on
+ *   3 = two_line on, trapezoid off
+ * With that file both rows read By Decade / On / Off, saved as 0 / 1 / 2. 0 is what every profile,
+ * Season and rules preset already holds by default. By Decade follows the file; a league it does not
+ * list keeps the game's own answer (no two-line pass, trapezoid by rink). Without the file nothing
+ * changes. The three readers of rule 5 go through nhl_two_line_rule, because to the game any value
+ * but 0 is on.
+ * Home team: match object [0x0222FF14], record [+0x7C], u16 +4 = team id, u16 +0x5A = league
+ * (func_003626C0, as nhl_broadcast.cpp). */
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <map>
+#include <string>
 
 extern "C" uint8_t* vm_base;
 extern "C" uint32_t ppu_hle_inject_base;
+extern "C" void ps3_fs_translate(const char* guest, char* out, size_t cap);
 extern "C" int nhl_loc_teams;   /* nhl_roster.cpp: the text hook asks the port first */
 
 namespace {
@@ -34,10 +51,10 @@ const uint32_t kRuleTrapezoid = 11;
 const uint32_t kMaxRows = 30;   /* the longest stock Rules list has 19 */
 
 /* Guest memory of our own, after the #332 / #335 tables. */
-const uint32_t kOwn = 0x00141800u;       /* + 0 name key, + 0x20 "by rink" key, + 0x40 option keys */
+const uint32_t kOwn = 0x00141800u;       /* + 0 name key, + 0x20 key of option 0, + 0x40 option keys */
 const uint32_t kOwnLists = 0x00141900u;  /* kModes lists of kMaxRows + 2 words */
 
-const char kTrapKey[] = "NHLP_TRAPEZOID", kByRinkKey[] = "NHLP_BY_RINK";
+const char kTrapKey[] = "NHLP_TRAPEZOID", kByRinkKey[] = "NHLP_BY_RINK", kByDecadeKey[] = "NHLP_BY_DECADE";
 
 struct Text { const char* key; const char* text; };
 const Text kText[] = {
@@ -46,11 +63,104 @@ const Text kText[] = {
     { kTrapKey, "Trapezoid" },
     { "NHLP_TRAPEZOID_Desc", "Penalize goalies who play the puck behind the goal line outside the trapezoid. By Rink: on for NHL rinks, off for international rinks." },
     { kByRinkKey, "By Rink" },
+    { kByDecadeKey, "By Decade" },
+};
+/* The help texts with a rules.ini. */
+const Text kDecadeText[] = {
+    { "TWOLINESOFFSIDE_Desc", "Stop play when a pass from behind the blue line crosses the center red line. By Decade: the rule of the home team's era." },
+    { "NHLP_TRAPEZOID_Desc", "Penalize goalies who play the puck behind the goal line outside the trapezoid. By Decade: the rule of the home team's era." },
 };
 
 uint32_t rd32(uint32_t a) { const uint8_t* p = vm_base + a; return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 void wr32(uint32_t a, uint32_t v) { uint8_t* p = vm_base + a; p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
 bool str_is(uint32_t a, const char* s) { return a && strcmp((const char*)vm_base + a, s) == 0; }
+
+struct Era { int two_line = -1, trapezoid = -1; };   /* 0 off, 1 on, -1 not given */
+struct Eras { std::map<unsigned, Era> leagues, teams; };
+
+std::string trim(const std::string& s)
+{
+    const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+/* "two_line on, trapezoid off", either part optional. */
+bool parse_era(std::string v, Era& e)
+{
+    v += ',';
+    for (size_t at = 0, end; (end = v.find(',', at)) != std::string::npos; at = end + 1) {
+        const std::string part = trim(v.substr(at, end - at));
+        if (part.empty()) continue;
+        const size_t sp = part.find_first_of(" \t");
+        const std::string name = part.substr(0, sp), val = sp == std::string::npos ? "" : trim(part.substr(sp));
+        if (val != "on" && val != "off") return false;
+        if (name == "two_line") e.two_line = val == "on";
+        else if (name == "trapezoid") e.trapezoid = val == "on";
+        else return false;
+    }
+    return e.two_line >= 0 || e.trapezoid >= 0;
+}
+
+Eras read_eras()
+{
+    Eras out;
+    char host[1024] = "";
+    ps3_fs_translate("/dev_hdd0/game/BLUS31540/USRDIR/rules/rules.ini", host, sizeof host);
+    FILE* f = fopen(host, "rb");
+    if (!f) return out;
+    std::map<unsigned, Era>* sec = nullptr;
+    char line[512];
+    bool first = true;
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line;
+        if (first && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
+        first = false;
+        l = trim(l.substr(0, l.find_first_of(";#")));
+        for (char& c : l) if (c >= 'A' && c <= 'Z') c += 32;
+        if (l.empty()) continue;
+        if (l[0] == '[') { sec = l == "[leagues]" ? &out.leagues : l == "[teams]" ? &out.teams : nullptr; continue; }
+        const size_t eq = l.find('=');
+        const std::string key = trim(l.substr(0, eq));
+        char* end = nullptr;
+        const unsigned long id = strtoul(key.c_str(), &end, 10);
+        Era e;
+        if (!sec || key.empty() || key[0] < '0' || key[0] > '9' || *end || id > 0xFFFFu || eq == std::string::npos || !parse_era(l.substr(eq + 1), e))
+            printf("[rules] rules.ini: line skipped: %s\n", l.c_str());
+        else (*sec)[(unsigned)id] = e;
+    }
+    fclose(f);
+    printf("[rules] rules.ini: %zu league(s), %zu team(s)\n", out.leagues.size(), out.teams.size());
+    fflush(stdout);
+    return out;
+}
+
+const Eras& eras()
+{
+    static const Eras e = read_eras();
+    return e;
+}
+bool by_decade() { return !eras().leagues.empty() || !eras().teams.empty(); }
+
+bool guest_ptr(uint32_t a) { return a >= 0x10000u && a < 0xF0000000u; }
+
+/* The home team's rules from rules.ini, a team's own line first. */
+Era home_era()
+{
+    Era e;
+    if (!by_decade()) return e;
+    const uint32_t match = rd32(0x0222FF14u);
+    const uint32_t home = guest_ptr(match) ? rd32(match + 0x7C) : 0;
+    if (!guest_ptr(home)) return e;
+    const unsigned team = rd32(home + 4) >> 16, league = rd32(home + 0x5A) >> 16;
+    const auto l = eras().leagues.find(league);
+    if (l != eras().leagues.end()) e = l->second;
+    const auto t = eras().teams.find(team);
+    if (t != eras().teams.end()) {
+        if (t->second.two_line >= 0) e.two_line = t->second.two_line;
+        if (t->second.trapezoid >= 0) e.trapezoid = t->second.trapezoid;
+    }
+    return e;
+}
 
 /* Descriptor 97 becomes the Trapezoid row. False when the table is not the 1.01 game's. */
 bool descriptor()
@@ -62,12 +172,18 @@ bool descriptor()
         return false;
     const uint32_t own = ppu_hle_inject_base + kOwn, opts = own + 0x40;
     memcpy(vm_base + own, kTrapKey, sizeof kTrapKey);
-    memcpy(vm_base + own + 0x20, kByRinkKey, sizeof kByRinkKey);
+    if (by_decade()) memcpy(vm_base + own + 0x20, kByDecadeKey, sizeof kByDecadeKey);
+    else memcpy(vm_base + own + 0x20, kByRinkKey, sizeof kByRinkKey);
     wr32(opts, own + 0x20);           /* 0 */
     wr32(opts + 4, rd32(onoff + 4));  /* 1 */
     wr32(opts + 8, rd32(onoff));      /* 2 */
     const uint32_t d[8] = { 9 + kRuleTrapezoid, own, 3, 0, 2, 0, 3, opts };
     for (uint32_t i = 0; i < 8; i++) wr32(trap + i * 4, d[i]);
+    if (by_decade()) {   /* Two Line Pass gets the same three choices */
+        wr32(two + 0x10, 2);
+        wr32(two + 0x18, 3);
+        wr32(two + 0x1C, opts);
+    }
     nhl_loc_teams = 1;
     return true;
 }
@@ -132,15 +248,15 @@ extern "C" void nhl_rules_rows(uint32_t page)
 extern "C" int nhl_rules_text(uint32_t out, const char* key, uint32_t size)
 {
     if (!size || (strncmp(key, "TWOLINES", 8) != 0 && strncmp(key, "NHLP_", 5) != 0)) return 0;
-    for (const Text& t : kText) {
-        if (strcmp(key, t.key) != 0) continue;
-        size_t n = strlen(t.text);
-        if (n > size - 1) n = size - 1;
-        memcpy(vm_base + out, t.text, n);
-        vm_base[out + n] = 0;
-        return 1;
-    }
-    return 0;
+    const char* text = nullptr;
+    for (const Text& t : kText) if (strcmp(key, t.key) == 0) text = t.text;
+    if (by_decade()) for (const Text& t : kDecadeText) if (strcmp(key, t.key) == 0) text = t.text;
+    if (!text) return 0;
+    size_t n = strlen(text);
+    if (n > size - 1) n = size - 1;
+    memcpy(vm_base + out, text, n);
+    vm_base[out + n] = 0;
+    return 1;
 }
 
 /* Hook [NHL-TRAPEZOID], entry of func_0139BDEC ("is the trapezoid in force"): 1 / 0 = the setting's
@@ -150,9 +266,16 @@ extern "C" int nhl_trapezoid_rule(void)
 {
     const uint32_t rules = rd32(0x024D9C2Cu);
     if (!rules) return -1;
-    switch (rd32(rules + kRuleTrapezoid * 4)) {
-    case 1:  return vm_base[0x024D18D5u] != 0 && rd32(rules + 4) != 0;
-    case 2:  return 0;
-    default: return -1;
-    }
+    const uint32_t choice = rd32(rules + kRuleTrapezoid * 4);
+    const int on = choice == 1 ? 1 : choice == 2 ? 0 : home_era().trapezoid;
+    if (on <= 0) return on;
+    return vm_base[0x024D18D5u] != 0 && rd32(rules + 4) != 0;
+}
+
+/* Hooks [NHL-TWOLINE], after the three reads of rule 5 in a match (func_01398F28 the call,
+ * func_019DAE5C the AI's condition, func_0118B968 a pass choice): the choice -> 1 on, 0 off. */
+extern "C" uint32_t nhl_two_line_rule(uint32_t choice)
+{
+    if (choice == 1) return 1;
+    return choice == 0 && home_era().two_line == 1;
 }

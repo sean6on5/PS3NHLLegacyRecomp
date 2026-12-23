@@ -28,6 +28,8 @@ Hooks:
               the Rules page (LOCAL_PATCHES #380).
   RULEDEFAULT func_0018C284 entry: default of the rule that holds the Trapezoid choice (#380).
   TRAPEZOID   func_0139BDEC entry -> nhl_trapezoid_rule (nhl_rules.cpp): that choice in a game (#380).
+  TWOLINE     func_01398F28 / func_019DAE5C / func_0118B968: the two-line pass choice, on / off / by the
+              home team's decade -> nhl_two_line_rule (nhl_rules.cpp, LOCAL_PATCHES #385).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -156,6 +158,36 @@ HOOKS = [
         "edits": [
             ("void func_0139BDEC(ppu_context* ctx) {",
              "        { const int _nhl_trap = nhl_trapezoid_rule(); if (_nhl_trap >= 0) { ctx->gpr[3] = (uint64_t)_nhl_trap; return; } }   /* [NHL-TRAPEZOID] hand-added: the Rules page's choice, LOCAL_PATCHES #380 */"),
+        ],
+    },
+    {
+        "name": "TWOLINE-CALL",
+        "marker": "[NHL-TWOLINE]",
+        "func": "void func_01398F28(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_two_line_rule(uint32_t choice);   /* [NHL-TWOLINE] */',
+        "edits": [
+            ("ctx->gpr[6] = vm_read32(ctx->gpr[3] + 0x14);",
+             "        ctx->gpr[6] = nhl_two_line_rule((uint32_t)ctx->gpr[6]);   /* [NHL-TWOLINE] hand-added: the offside call, on / off / by the home team's decade, LOCAL_PATCHES #385 */"),
+        ],
+    },
+    {
+        "name": "TWOLINE-AI",
+        "marker": "[NHL-TWOLINE]",
+        "func": "void func_019DAE5C(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_two_line_rule(uint32_t choice);   /* [NHL-TWOLINE] */',
+        "edits": [
+            ("ctx->gpr[4] = vm_read32(ctx->gpr[4] + 0x14);",
+             "        ctx->gpr[4] = nhl_two_line_rule((uint32_t)ctx->gpr[4]);   /* [NHL-TWOLINE] hand-added: the AI's TwoLineRuleIsOn, on / off / by the home team's decade, LOCAL_PATCHES #385 */"),
+        ],
+    },
+    {
+        "name": "TWOLINE-PASS",
+        "marker": "[NHL-TWOLINE]",
+        "func": "void func_0118B968(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_two_line_rule(uint32_t choice);   /* [NHL-TWOLINE] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[29] + 0x14);",
+             "        ctx->gpr[3] = nhl_two_line_rule((uint32_t)ctx->gpr[3]);   /* [NHL-TWOLINE] hand-added: the AI's pass choice, on / off / by the home team's decade, LOCAL_PATCHES #385 */"),
         ],
     },
     {
