@@ -37,6 +37,8 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
 - **Movies**: the game's VP6 videos are decoded on the host through an FFmpeg bridge.
 - **Mods and roster packs**: drop a mod's `.zip`, folder or file on the launcher.
   Mods are applied in priority order, so the game's files are never modified.
+  A mod's `USRDIR/db/nhlng.db` is the default roster while the mod is on. Your own saved rosters are
+  kept: turn off **Use its roster** on the MODS page to go back to them.
 - **Your own music** (v1.0.1): playlists in the `music` folder appear in the game's
   Custom Audio screen (menu music, goal songs, goal horns...) through a native
   `cellSearch` / `cellMusicDecode2`, with an adjustable volume.

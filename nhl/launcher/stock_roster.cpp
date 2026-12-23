@@ -97,14 +97,24 @@ bool inflate_all(const uint8_t* src, size_t n, std::vector<uint8_t>& out, size_t
     return false;
 }
 
-// db/nhlng.db of an EB archive (stored raw in cacheboot.big)
-bool read_nhlng(const std::vector<fs::path>& bigs, std::vector<uint8_t>& out)
+// db/nhlng.db of an EB archive (stored raw in cacheboot.big), or a loose nhlng.db (a mod's, #378)
+bool read_nhlng(const std::vector<fs::path>& srcs, std::vector<uint8_t>& out)
 {
-    for (const fs::path& big : bigs) {
-        FILE* f = _wfopen(big.c_str(), L"rb");
+    for (const fs::path& src : srcs) {
+        FILE* f = _wfopen(src.c_str(), L"rb");
         if (!f) continue;
         uint8_t h[0x30];
-        bool ok = fread(h, 1, sizeof h, f) == sizeof h && h[0] == 'E' && h[1] == 'B';
+        bool ok = fread(h, 1, sizeof h, f) == sizeof h;
+        if (ok && h[0] == 'D' && h[1] == 'B') {
+            out.assign(h, h + sizeof h);
+            std::vector<uint8_t> b(1 << 20);
+            for (size_t n; (n = fread(b.data(), 1, b.size(), f)) > 0;) out.insert(out.end(), b.begin(), b.begin() + n);
+            const bool got = !ferror(f);
+            fclose(f);
+            if (got) return true;
+            continue;
+        }
+        ok = ok && h[0] == 'E' && h[1] == 'B';
         if (ok) {
             const uint32_t cnt = be32(h + 4), tbl = be32(h + 12), nlen = h[20];
             std::vector<uint8_t> ents((size_t)cnt * 16), names((size_t)cnt * nlen);
@@ -131,7 +141,7 @@ bool read_nhlng(const std::vector<fs::path>& bigs, std::vector<uint8_t>& out)
 
 }  // namespace
 
-std::string stock_roster_save(const std::vector<fs::path>& nhlng_bigs, std::vector<uint8_t>& out)
+std::string stock_roster_save(const std::vector<fs::path>& nhlng_srcs, std::vector<uint8_t>& out)
 {
     std::vector<uint8_t> lay;
     if (!inflate_all(kNhlLegacyRosterLayoutZ, sizeof kNhlLegacyRosterLayoutZ, lay, kNhlLegacyRosterLayoutSize) ||
@@ -143,12 +153,12 @@ std::string stock_roster_save(const std::vector<fs::path>& nhlng_bigs, std::vect
     const uint32_t dbsize = be32(&T.d[8]);
     if ((size_t)dbsize + 4 != T.d.size()) return "internal: bad roster layout size";
     Db N;
-    if (!read_nhlng(nhlng_bigs, N.d) || !parse_db(N)) return "cannot read the game's built-in roster (nhlng.db in cacheboot.big)";
+    if (!read_nhlng(nhlng_srcs, N.d) || !parse_db(N)) return "cannot read the roster database (nhlng.db)";
     std::vector<uint8_t>& db = T.d;
     for (const Table& t : T.t) {
         const Table* n = N.find(t.name);
         if (!n || n->recb != t.recb || !same_fields(T, t, N, *n) || n->cnt > t.cap)
-            return "the game's built-in roster does not match the roster layout (table " + t.name + ")";
+            return "nhlng.db does not match the roster layout (table " + t.name + ")";
         memcpy(&db[t.rows_at], &N.d[n->rows_at], (size_t)n->cnt * t.recb);
         put16(&db[t.start + 0x16], n->cnt);
     }

@@ -228,6 +228,17 @@ std::vector<const char*> labels_of(const MsaaChoice (&c)[N])
     return v;
 }
 
+// <install>\logs\roster.log: what the last PLAY (or --apply-roster) did to the roster saves
+void write_roster_log(const fs::path& install, const std::string& line)
+{
+    std::error_code ec;
+    fs::create_directories(install / "logs", ec);
+    if (FILE* f = _wfopen((install / "logs" / "roster.log").c_str(), L"wb")) {
+        fputs(line.empty() ? "unchanged" : line.c_str(), f);
+        fclose(f);
+    }
+}
+
 struct App {
     fs::path install;
     std::wstring eboot_elf;   // dev override
@@ -493,19 +504,20 @@ struct App {
         std::vector<std::string> names;
         for (const ModInfo& m : mods) names.push_back(m.name);
         set_mod_order(install.wstring(), names);
+        roster = active_roster(install.wstring(), &mods);   // #378: the default follows the order
     }
 
     void refresh_mods()
     {
         if (!mods_dirty) return;
         mods = list_mods(install.wstring());
-        roster = active_roster(install.wstring());
-        // the roster's mod was deleted: back to your own (the game already falls back to it)
+        roster = active_roster(install.wstring(), &mods);
+        // the roster's mod was deleted: back to the default (#378)
         bool found = roster.empty();
         for (const ModInfo& m : mods) found |= m.roster && _stricmp(m.name.c_str(), roster.c_str()) == 0;
         if (!found) {
-            roster.clear();
-            set_active_roster(install.wstring(), roster);
+            set_active_roster(install.wstring(), "");
+            roster = active_roster(install.wstring(), &mods);
         }
         mods_dirty = false;
     }
@@ -585,10 +597,12 @@ struct App {
             status = "Could not apply mods: " + err;
             return;
         }
-        if (std::string err = apply_roster(install.wstring(), nullptr); !err.empty()) {   // #257
+        std::string roster_note;
+        if (std::string err = apply_roster(install.wstring(), &roster_note); !err.empty()) {   // #257
             status = "Could not switch rosters: " + err;
             return;
         }
+        write_roster_log(install, roster_note);
         fs::create_directories(logs, ec);
         // One log pair per run (game_<date>_<time>), so an earlier session's crash
         // is not overwritten by the next PLAY.
@@ -1319,16 +1333,20 @@ void draw_mods(App& app, float cw)
         if (dragging) drag_i = i;
         if (grab) app.grabbed = m.name;
         else if (app.grabbed == m.name) app.grabbed.clear();
-        if (act == ui::RowAct::Toggle) set_mod_enabled(app.install.wstring(), m.name, m.enabled);
+        if (act == ui::RowAct::Toggle) {
+            set_mod_enabled(app.install.wstring(), m.name, m.enabled);
+            app.roster = active_roster(app.install.wstring(), &app.mods);   // #378: the default needs its mod on
+        }
         if (act == ui::RowAct::Up || act == ui::RowAct::Down) { move_i = i; move_d = act == ui::RowAct::Up ? -1 : 1; }
         if (m.roster) {   // #257: one roster at a time; off goes back to your own
             bool use = app.roster == m.name;
             ImGui::SetCursorPosX(ImGui::GetCursorPosX() + px(54));
             if (ui::toggle_row(("Use its roster##" + m.name).c_str(), &use,
-                               "Play with this mod's roster. Turn it off to go back to yours. Your own saved rosters "
+                               "Play with this mod's roster (its SYS-DATA, or its USRDIR\\db\\nhlng.db). A mod with an nhlng.db is "
+                               "used by default while it is on. Turn this off to go back to yours. Your own saved rosters "
                                "and in-game edits to each roster are kept when you switch.", cw - px(54))) {
                 app.roster = use ? m.name : "";
-                set_active_roster(app.install.wstring(), app.roster);
+                set_active_roster(app.install.wstring(), use ? m.name : std::string(kOwnRoster));
             }
         }
         block_bottom.push_back(ImGui::GetCursorScreenPos().y);
@@ -1741,12 +1759,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int)
         if (roster) {
             std::string summary;
             const std::string err = apply_roster(app.install.wstring(), &summary);
-            std::error_code ec;
-            fs::create_directories(app.install / "logs", ec);
-            if (FILE* f = _wfopen((app.install / "logs" / "roster.log").c_str(), L"wb")) {
-                fputs(err.empty() ? (summary.empty() ? "unchanged" : summary.c_str()) : err.c_str(), f);
-                fclose(f);
-            }
+            write_roster_log(app.install, err.empty() ? summary : err);
             return err.empty() ? 0 : 1;
         }
         // --compose: what PLAY does to data\hdd0 (update + enabled mods), without a

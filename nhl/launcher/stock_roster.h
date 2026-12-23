@@ -15,5 +15,8 @@
 #include <string>
 #include <vector>
 
-// nhlng_bigs: cacheboot.big files to take nhlng.db from (first that has it). Returns "" or an error.
-std::string stock_roster_save(const std::vector<std::filesystem::path>& nhlng_bigs, std::vector<uint8_t>& out);
+// #378: also a mod's own USRDIR/db/nhlng.db, which the game reads but any roster save then replaces.
+//
+// nhlng_srcs: loose nhlng.db files, or cacheboot.big files holding one (first readable one is used).
+// Returns "" or an error.
+std::string stock_roster_save(const std::vector<std::filesystem::path>& nhlng_srcs, std::vector<uint8_t>& out);
