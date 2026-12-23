@@ -575,8 +575,25 @@ extern "C" void nhl_hle_register(void)
  * tools/nhl_hooks.py): such a league asks with the stock league its pack names ([league] ice_ads = <0..15>,
  * default 0, NHL). r26 = r6 only feeds that switch. */
 extern "C" int nhl_teampack_league_ads(unsigned id);   /* nhl_roster.cpp */
+/* [NHL local patch #384] No league ice. The same switch gives leagues 1-13 and 15 their own ad set, and for
+ * three of them it also replaces the home team's centre logo (struct + 4) with a fixed one: league 4 (DEL)
+ * centerlogo_197, league 8 centerlogo_501, league 12 centerlogo_503. A mod that reuses those league ids
+ * lost its teams' own centre ice. Leagues 0-15 now take the NHL case, which leaves the centre logo alone.
+ * [game] league_ice = 1 (NHL_LEAGUE_ICE=1) brings the game's own back. A pack league's ice_ads still
+ * picks any stock set. */
+static bool nhl_league_ice(void)
+{
+    static const bool s_on = [] {
+        const char* e = std::getenv("NHL_LEAGUE_ICE");
+        const bool on = e && *e == '1';
+        std::printf("[ice] league ice: %s\n", on ? "on (the game's own)" : "off (every league uses the home team's centre logo and the NHL ads)");
+        return on;
+    }();
+    return s_on;
+}
 extern "C" void nhl_ice_ads_league(ppu_context* ctx)
 {
     const uint32_t lg = (uint32_t)ctx->gpr[6];
     if (lg >= 22 && lg < 32) ctx->gpr[6] = (uint64_t)(uint32_t)nhl_teampack_league_ads(lg);
+    else if (lg < 16 && !nhl_league_ice()) ctx->gpr[6] = 0;
 }
