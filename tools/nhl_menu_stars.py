@@ -11,12 +11,14 @@
               your mod's own, artassets/playermenubackgrounds/<team>_0.big
   --shade     darken the left side for the menu text, 0 to 1 (default 0: the pictures are used as they are)
   --hold      seconds each picture stays (default 10)
+  --bar       slim (default): while the main menu is up, the bar at the bottom is only the EA SPORTS / EA Trax line, at
+              the very edge of the screen, without the button prompts, user name and HUT pucks. full: the game's own bar
   --name      the mod's name (default "Main Menu Stars")
   --out       folder for <name>.zip (default: the current folder)
 
 What it changes: game/background/nhlmainmenubackground.big (the script of the background: hides the studio, loads
-artAssets/mainMenuStars/star_<n>.swf at random, fades and slowly zooms it) and, with --column only,
-game/menus/mainmenuitems.big (the column's picture). To change the pictures later, run it again with another folder.
+artAssets/mainMenuStars/star_<n>.swf at random, fades and slowly zooms it, slims the bar) and, with --column only,
+game/menus/mainmenuitems.big (the column's picture). The bar's own files are left alone, as every screen uses them. To change the pictures later, run it again with another folder.
 """
 import argparse
 import io
@@ -35,6 +37,12 @@ BACKGROUND = "fe/ion/game/background/nhlmainmenubackground.big"
 MENU = "fe/ion/game/menus/mainmenuitems.big"
 TEMPLATE = "fe/ion/artassets/playermenubackgrounds/0_0.big"      # an archive with one picture
 STARS = "artAssets/mainMenuStars/"
+# The bar at the bottom of the screen: where its art sits in its background, the rows of that art with the EA SPORTS /
+# EA Trax line, how far down the line goes to end at the screen's edge (the art starts at y 603), what goes out of sight.
+BAR = "fe/ion/game/components/nhltickerbackground.big"
+BAR_ART, BAR_LINE, BAR_DOWN = (-438, -15), (35, 73), 720 - (603 + 73)
+BAR_BODY = ["mcHelpInfo", "mcRightInfo", "mcPuckDisplay"]           # button prompts, user name, HUT pucks
+BAR_BACK = ["mcBg", "mcGlints", "mcAdFlyout"]
 W, H = 1280, 720
 # The game shows the background at 92% (measured in game: a 1280x720 picture left a border), so about 1391x783 of it
 # is on screen. The pictures are drawn at this size, centred, with 2% to spare.
@@ -161,7 +169,7 @@ def walk(code):
             yield from walk(i.body)
 
 
-def patch_background(entries, geometry, backdrop, count, hold):
+def patch_background(entries, geometry, backdrop, count, hold, slim):
     e = dict(entries)
     apt = Apt(e["0"], e["1"])
     # the class: the script that names _UpdateFavouriteTeamTreatment
@@ -224,6 +232,9 @@ def patch_background(entries, geometry, backdrop, count, hold):
     bodies = {
         # The studio out of sight, then the first picture (or the next one, when the menu is refreshed).
         "_StarStart": sum((c.set(c.get(this, m), "_visible", c.op("PushFalse")) for m in STUDIO), [])
+        + (c.set(c.get(this, "mcMenuBlob"), "onEnterFrame", c.call(
+            c.get(c.var("cafe"), "utility", "Delegate"), "Create", this, c.get(this, "_BarHold")))
+           + c.call(this, "_BarMake", pop=True) if slim else [])
         + c.get(this, "mStarBusy") + [Ins(0x9D, [0], target=skip)]
         + animate("_alpha", 0, 20, "linear", "_StarLoad") + [skip],
         # Any picture but the one just shown: (index + 1 + floor(random * (count - 1))) % count
@@ -243,6 +254,18 @@ def patch_background(entries, geometry, backdrop, count, hold):
         "_StarHold": animate("_alpha", 0, 30, "linear", "_StarLoad", frames),
     }
     added = c.set(c.reg(2), "mStarIndex", c.num(0)) + c.set(c.reg(2), "mStarBusy", c.op("PushFalse"))
+    if slim:
+        bodies.update(bar_methods(c, this, glob))
+        added = added + sum((c.set(c.reg(2), m, c.op("PushFalse")) for m in ("mBarOn", "mBarWas")), [])
+        full = c.set(this, "mBarOn", c.op("PushFalse")) + c.call(this, "_BarSet", pop=True)
+        for name, first in (
+                ("Shutdown", c.get(this, "mcMenuBlob") + c.const("onEnterFrame") + c.op("Delete") + c.op("Pop") + full),
+                ("OnModeTransitionStarted", full)):
+            found = [i for l, i in walk(code) if i.op == 0x8E and l[l.index(i) - 1].op in (0xA2, 0xA3)
+                     and l[l.index(i) - 1].args[0] < len(names) and names[l[l.index(i) - 1].args[0]] == name]
+            if len(found) != 1 or not found[0].args[2] & 1:            # r1 = this
+                raise SystemExit("%s: %s is not laid out as expected" % (BACKGROUND, name))
+            found[0].body[:0] = first
     for name, body in bodies.items():
         added = added + c.method(header, name, body)
     lst[n - 2:n - 2] = added
@@ -289,6 +312,50 @@ def patch_background(entries, geometry, backdrop, count, hold):
         e[str(t + 1)] = dds(backdrop, 1024, 512) if i == 0 else dds_clear()
     e["0"], e["1"] = bytes(apt.d), apt.const_bytes()
     return [(name, e[name]) for name, _ in entries]
+
+
+def bar_methods(c, this, glob):
+    """The bar at the bottom, while the main menu is up: only the EA SPORTS / EA Trax line, at the screen's edge.
+
+    The bar (stdticker.big, gESPNTicker) is shared by every screen, and the others need its button prompts. So its own
+    files stay as they are: this changes the live bar, and puts it back when the menu closes or another mode opens."""
+    ticker = c.get(glob, "gESPNTicker")
+    body = c.get(ticker, "mcBody")
+    back = c.get(body, "mcBackgroundContainer", "mcBackground")
+    line = c.get(back, "mcBarLine")
+    made, stay, other, full = Label(), Label(), Label(), Label()
+    y = c.get(c.call(ticker, "GetCurrentLayout"), "tickerY")
+    return {
+        "_BarMake": line + c.op("PushUndefined") + c.op("Equals2") + c.op("Not") + [Ins(0x9D, [0], target=made)]
+        + c.call(back, "createEmptyMovieClip", c.const("mcBarLine"), c.num(500), pop=True)
+        + c.set(line, "_visible", c.op("PushFalse"))
+        + c.set(line, "_x", c.num(BAR_ART[0])) + c.set(line, "_y", c.num(BAR_ART[1] + BAR_LINE[0]))
+        + c.call(line, "createEmptyMovieClip", c.const("mcArt"), c.num(1), pop=True)
+        + c.call(c.get(line, "mcArt"), "loadMovie", c.const(STARS + "barline.swf"), pop=True) + [made],
+        # every frame: the menu is on screen, and its background is the one in front
+        "_BarHold": this + c.const("mBarOn")
+        + c.get(glob, "EA_ZONE", "gMainMenu", "mIsShowing") + c.op("PushTrue") + c.op("Equals2")
+        + c.op("Dup") + c.op("Not") + [Ins(0x9D, [0], target=other)] + c.op("Pop")
+        + c.call(c.get(glob, "gMTM"), "GetCurrentFace") + c.get(glob, "BACKGROUND", "MENU_FACE") + c.op("Equals2")
+        + [other] + c.op("SetMember")
+        + c.call(this, "_BarSet", pop=True),
+        "_BarSet": c.get(this, "mBarOn") + c.op("Not") + c.op("Dup") + c.op("Not") + [Ins(0x9D, [0], target=stay)]
+        + c.op("Pop") + c.get(this, "mBarWas") + c.op("Not") + [stay, Ins(0x9D, [0], target=full)]
+        + c.call(this, "_BarMake", pop=True)
+        + sum((c.set(c.get(body, m), "_visible", c.get(this, "mBarOn") + c.op("Not")) for m in BAR_BODY), [])
+        + sum((c.set(c.get(back, m), "_visible", c.get(this, "mBarOn") + c.op("Not")) for m in BAR_BACK), [])
+        + c.set(line, "_visible", c.get(this, "mBarOn"))
+        + c.set(body, "_y", y + c.get(this, "mBarOn") + c.num(BAR_DOWN) + c.op("Mul") + c.op("Add2"))
+        + c.set(this, "mBarWas", c.get(this, "mBarOn")) + [full],
+    }
+
+
+def bar_line(entries):
+    """The line's art: its rows of the bar's texture, which are the same from left to right."""
+    strip = Image.open(io.BytesIO(dict(entries)["3"])).convert("RGB")
+    if strip.size != (256, 128):
+        raise SystemExit("%s: not the expected bar" % BAR)
+    return strip.crop((0, BAR_LINE[0], 256, BAR_LINE[1])).resize((64, 64), Image.BILINEAR)
 
 
 def wall_textures(geometry):
@@ -358,6 +425,7 @@ def main():
     ap.add_argument("--column")
     ap.add_argument("--shade", type=float, default=0)
     ap.add_argument("--hold", type=float, default=10)
+    ap.add_argument("--bar", choices=("slim", "full"), default="slim")
     ap.add_argument("--name", default="Main Menu Stars")
     ap.add_argument("--out", default=".")
     a = ap.parse_args()
@@ -379,7 +447,11 @@ def main():
     geometry = dict(template)["3"]
     backdrop = cover(Image.open(a.backdrop), W, H) if a.backdrop else Image.new("RGB", (W, H))
     files = {
-        BACKGROUND: write_big(patch_background(source(BACKGROUND), geometry, shade(backdrop, a.shade), len(pics), a.hold))}
+        BACKGROUND: write_big(patch_background(source(BACKGROUND), geometry, shade(backdrop, a.shade), len(pics), a.hold,
+                                                 a.bar == "slim"))}
+    if a.bar == "slim":
+        h = BAR_LINE[1] - BAR_LINE[0]
+        files["fe/ion/" + STARS.lower() + "barline.big"] = picture_big(template, dds(bar_line(source(BAR)), 64, 64), 1792, h, 64, 64)
     if a.column:
         files[MENU] = write_big(patch_menu(source(MENU)))
         if a.column == "none":
