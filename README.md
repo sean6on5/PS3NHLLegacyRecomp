@@ -44,6 +44,9 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   art and even loudness. The launcher rebuilds the music bank when you press PLAY.
 - **Audio packs** (v1.0.1): share playlists plus your Custom Audio choices as one
   `.nhlaudio` file; dropping one on the launcher installs it.
+- **Two Line Pass and Trapezoid** on the game's own Rules page (Play Now, Season and the other
+  offline modes). Two Line Pass is EA's old rule, still in the game but left off the menu.
+  Trapezoid can follow the rink as before (By Rink) or be forced on or off.
 - **PlayStation controllers** (v1.0.2): the PS5 DualSense and PS4 DualShock 4 work
   natively, without Steam Input or DS4Windows. A small raw-HID reader in `cellPad.c`
   handles USB and Bluetooth, rumble and the player-colour light bar, merged with

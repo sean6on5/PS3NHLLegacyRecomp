@@ -24,6 +24,10 @@ Hooks:
   NOCROWD     func_0156905C / func_0145AD30 entry: NHL_NO_CROWD switch (LOCAL_PATCHES #294).
   SAVEBACK    func_00FBBF18 entry: back out of the save list without the failed-load dialog
               (LOCAL_PATCHES #296).
+  RULEROWS    func_00197698 entry -> nhl_rules_rows (nhl_rules.cpp): Two Line Pass and Trapezoid on
+              the Rules page (LOCAL_PATCHES #380).
+  RULEDEFAULT func_0018C284 entry: default of the rule that holds the Trapezoid choice (#380).
+  TRAPEZOID   func_0139BDEC entry -> nhl_trapezoid_rule (nhl_rules.cpp): that choice in a game (#380).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -122,6 +126,36 @@ HOOKS = [
         "edits": [
             ("void func_00FBBF18(ppu_context* ctx) {",
              "        if (cellSaveData_take_list_back() && (int32_t)vm_read32(ctx->gpr[3] + 0x28) == 1) { vm_write32(vm_read32(vm_read32(ctx->gpr[3] + 0x18) + 0x4C) + 0x10, 1); vm_write32(ctx->gpr[3] + 0x20, 1); return; }   /* [NHL-SAVEBACK] hand-added: backed out of the save list: answer Cancel (button 1) to the failed-load dialog without opening it, func_00FAF848 polls it next update, LOCAL_PATCHES #296 */"),
+        ],
+    },
+    {
+        "name": "RULEROWS",
+        "marker": "[NHL-RULEROWS]",
+        "func": "void func_00197698(ppu_context* ctx) {",
+        "before_func": 'extern "C" void nhl_rules_rows(uint32_t page);   /* [NHL-RULEROWS] */',
+        "edits": [
+            ("void func_00197698(ppu_context* ctx) {",
+             "        nhl_rules_rows((uint32_t)ctx->gpr[5]);   /* [NHL-RULEROWS] hand-added: Two Line Pass and Trapezoid on the Rules page, LOCAL_PATCHES #380 */"),
+        ],
+    },
+    {
+        "name": "RULEDEFAULT",
+        "marker": "[NHL-RULEDEFAULT]",
+        "func": "void func_0018C284(ppu_context* ctx) {",
+        "before_func": None,
+        "edits": [
+            ("void func_0018C284(ppu_context* ctx) {",
+             "        vm_write8(ctx->gpr[3] + 0x3D, 0);   /* [NHL-RULEDEFAULT] hand-added: default of rule 11 (Trapezoid: by rink), the one rule ruledefaults has no column for, LOCAL_PATCHES #380 */"),
+        ],
+    },
+    {
+        "name": "TRAPEZOID",
+        "marker": "[NHL-TRAPEZOID]",
+        "func": "void func_0139BDEC(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_trapezoid_rule(void);   /* [NHL-TRAPEZOID] */',
+        "edits": [
+            ("void func_0139BDEC(ppu_context* ctx) {",
+             "        { const int _nhl_trap = nhl_trapezoid_rule(); if (_nhl_trap >= 0) { ctx->gpr[3] = (uint64_t)_nhl_trap; return; } }   /* [NHL-TRAPEZOID] hand-added: the Rules page's choice, LOCAL_PATCHES #380 */"),
         ],
     },
     {
