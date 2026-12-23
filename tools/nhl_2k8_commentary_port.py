@@ -160,9 +160,9 @@ def subject_index(d):
 
 
 def bank_table(d):
-    """<bank>.iff -> [(seconds, offset, size)] in <bank>.bin"""
+    """<bank>.iff -> [(seconds, offset, size)] in <bank>.bin. A clip's length stands in the entry after its own."""
     t = [struct.unpack_from(">fI", d, 0x58 + 8 * i) for i in range(u32(d, 0x40) + 1)]
-    return [(a[0], a[1], b[1] - a[1]) for a, b in zip(t, t[1:])]
+    return [(b[0], a[1], b[1] - a[1]) for a, b in zip(t, t[1:])]
 
 
 def roster(d):
@@ -248,23 +248,61 @@ def sps(pcm):
     return out + bytes(-len(out) % 16)
 
 
+PACKET, PAYLOAD = 2048, 2048 * 8 - 32      # XMA packet in bytes, and the bits behind its header
+
+
+def realign(xma):
+    """ffmpeg loses 0.3 s where a frame starts right at the start of a later packet. Moves all frames on by a
+    few bits, so that none does. The packet header holds, below the 4-bit sequence number, where its first
+    frame starts (15 bits from bit 11 up)."""
+    first = [u32(xma, o) >> 11 & 0x7FFF for o in range(0, len(xma), PACKET)]
+    if len(xma) % PACKET or 0 not in first[1:]:
+        return xma
+    total = PAYLOAD * len(first)
+    bits = int.from_bytes(b"".join(xma[o + 4:o + PACKET] for o in range(0, len(xma), PACKET)), "big")
+    starts, end = [], first[0]
+    while end + 15 <= total:
+        size = bits >> (total - end - 15) & 0x7FFF
+        if size == 0x7FFF or size < 15:
+            break
+        starts.append(end)
+        end += size
+    shift = next(n for n in range(64, PAYLOAD, 64) if all((p + n) % PAYLOAD for p in starts))
+    packets = len(first) + 1
+    data = (bits << (PAYLOAD * packets - total - shift)).to_bytes(PAYLOAD // 8 * packets, "big")
+    out = b""
+    for i in range(packets):
+        if i and end + shift <= PAYLOAD * i:
+            break
+        at = next((p + shift - PAYLOAD * i for p in starts if p + shift >= PAYLOAD * i), 0x7FFF)
+        head = u32(xma, min(i, len(first) - 1) * PACKET) & 0x0C0007FF | (i & 15) << 28 | min(at, 0x7FFF) << 11
+        out += struct.pack(">I", head) + data[PAYLOAD // 8 * i:PAYLOAD // 8 * (i + 1)]
+    return out
+
+
 def decode_xma(xma, seconds, ffmpeg):
+    xma = realign(xma)
     fmt = struct.pack("<HHHHHBB4I2BH", 0x165, 16, 0x10D6, 0, 1, 0, 3, 0, 44100, 0, 0, 0, 1, 1)
     riff = b"WAVEfmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(xma)) + xma
     r = subprocess.run([ffmpeg, "-v", "error", "-i", "-", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"],
                        input=b"RIFF" + struct.pack("<I", len(riff)) + riff, capture_output=True)
-    pcm = np.frombuffer(r.stdout[:len(r.stdout) & ~1], "<i2")[:max(1, round(seconds * RATE))]
-    if len(pcm) < min(seconds, 0.1) * RATE:
+    pcm = np.frombuffer(r.stdout[:len(r.stdout) & ~1], "<i2")[:round((seconds + 0.03) * RATE)]
+    if len(pcm) < seconds / 2 * RATE:
         raise RuntimeError("ffmpeg gave no audio: " + r.stderr.decode(errors="replace")[:200])
     return pcm
 
 
 def convert(job):
     path, arc, start, clips, ffmpeg = job
-    out = [sps(decode_xma(arc.read(start, o, n), sec, ffmpeg)) for sec, o, n in clips]
+    out, short = [], 0
+    for sec, o, n in clips:
+        pcm = decode_xma(arc.read(start, o, n), sec, ffmpeg)
+        short += len(pcm) < (sec - 0.05) * RATE
+        out.append(sps(pcm))
     with open(path + ".tmp", "wb") as f:
         f.write(struct.pack(f">{len(out) + 1}I", len(out), *map(len, out)) + b"".join(out))
     os.replace(path + ".tmp", path)
+    return short
 
 
 def convert_all(src, used, cache, ffmpeg, seconds):
@@ -279,7 +317,7 @@ def convert_all(src, used, cache, ffmpeg, seconds):
     for b in BANKS:
         for k in sorted(by_bank[b]):
             clips = [c for c in range(k * step, min((k + 1) * step, len(src.table[b]))) if (b, c) in used]
-            key = zlib.crc32(repr((clips, RATE, BLOCK, 1)).encode())
+            key = zlib.crc32(repr((clips, RATE, BLOCK, 2)).encode())
             path = os.path.join(cache, f"{b}_{k:04d}_{key:08x}.xas")
             chunks.append((path, [(b, c) for c in clips]))
             if not os.path.exists(path):
@@ -287,11 +325,14 @@ def convert_all(src, used, cache, ffmpeg, seconds):
     print(f"audio: {len(used)} clips, {len(jobs)} of {len(chunks)} chunks to convert")
     if jobs:
         with Pool() as pool:
-            for i, _ in enumerate(pool.imap_unordered(convert, jobs), 1):
+            short = 0
+            for i, n in enumerate(pool.imap_unordered(convert, jobs), 1):
+                short += n
                 if seconds and time.time() - t0 > seconds and i < len(jobs):
                     pool.terminate()
                     print(f"stopped after {i} chunks, {len(jobs) - i} left: run again to go on")
                     return None
+        print(f"{short} clips came out shorter than 2K8 says")
     return chunks
 
 
@@ -329,10 +370,10 @@ class Phrases:
                     self.team[tid] = theirs
 
     def group(self, token):
-        """'460', '460!', '460*', '20280.2', '1-9', '@goal', comma lists -> clips"""
+        """'460', '460!', '460*', '20280.2', '105.0-2', '1-9', '@goal', comma lists -> clips"""
         out = []
         for t in token.split(","):
-            m = re.fullmatch(r"(@\w+)([!*]?)|(\d+)(?:-(\d+))?(:h)?([!*]?)|(\d+)\.(\d+)", t)
+            m = re.fullmatch(r"(@\w+)([!*]?)|(\d+)(?:-(\d+))?(:h)?([!*]?)|(\d+)\.(\d+)(?:-(\d+))?", t)
             need(m, f"map: '{t}' is not a line group")
             if m[1]:
                 need(m[1] in self.sets, f"map: {m[1]} is not defined")
@@ -340,8 +381,9 @@ class Phrases:
                 continue
             if m[7]:
                 flat = sum(self.src.lines.halves.get(int(m[7]), ()), ())
-                need(int(m[8]) < len(flat), f"map: group {t} does not exist")
-                out.append(flat[int(m[8])])
+                lo, hi = int(m[8]), int(m[9] or m[8])
+                need(lo <= hi < len(flat), f"map: group {t} does not exist")
+                out += flat[lo:hi + 1]
                 continue
             lo, hi = int(m[3]), int(m[4] or m[3])
             ids = [g for g in range(lo, hi + 1) if g in self.src.lines.halves and not (m[5] and g & 1)]
