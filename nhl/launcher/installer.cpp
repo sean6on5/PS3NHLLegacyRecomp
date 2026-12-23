@@ -680,7 +680,8 @@ std::vector<ModInfo> list_mods(const std::wstring& install_dir)
         for (auto f = fs::recursive_directory_iterator(it->path(), ec); f != fs::recursive_directory_iterator(); f.increment(ec))
             if (f->is_regular_file(ec)) m.files++;
         m.enabled = ini.get("mods", m.name, "1") != "0";
-        m.roster = fs::is_regular_file(it->path() / "roster" / "SYS-DATA", ec);
+        m.roster_db = fs::is_regular_file(it->path() / "USRDIR" / "db" / "nhlng.db", ec);
+        m.roster = m.roster_db || fs::is_regular_file(it->path() / "roster" / "SYS-DATA", ec);
         out.push_back(std::move(m));
     }
     // Load order: [launcher] mod_order first, then the rest alphabetically.
@@ -816,20 +817,28 @@ std::string save_title_id(const std::wstring& install_dir)
 // first time, builds the save from the mod -- so the player's own rosters and any
 // in-game edits to a mod roster are kept per source. user\rosters\active.txt names the
 // source the save folder holds ("" = the player's own / the game's built-in roster).
+// #378: a mod that only has its own USRDIR\db\nhlng.db has a roster too. The game reads that file,
+// but the roster save it auto-loads next replaces every table a roster has, so an old save hid the
+// mod's roster. It is made into a save here, and is the default until the player picks another.
 
-std::string active_roster(const std::wstring& install_dir)
+std::string active_roster(const std::wstring& install_dir, const std::vector<ModInfo>* mods)
 {
     Ini ini;
     ini.load((fs::path(install_dir) / "nhl_settings.ini").wstring());
-    return ini.get("launcher", "roster");
+    const std::string choice = ini.get("launcher", "roster");
+    if (choice == kOwnRoster) return "";
+    if (!choice.empty()) return choice;
+    for (const ModInfo& m : mods ? *mods : list_mods(install_dir))
+        if (m.enabled && m.roster_db) return m.name;
+    return "";
 }
 
-void set_active_roster(const std::wstring& install_dir, const std::string& mod)
+void set_active_roster(const std::wstring& install_dir, const std::string& choice)
 {
     const fs::path ini_path = fs::path(install_dir) / "nhl_settings.ini";
     Ini ini;
     if (!ini.load(ini_path.wstring()) && fs::exists(ini_path)) return;   // never overwrite what could not be read
-    ini.set("launcher", "roster", mod);
+    ini.set("launcher", "roster", choice);
     ini.save(ini_path.wstring(), "; NHL Legacy native settings. Written by NHLLauncher; hand edits are kept.");
 }
 
@@ -864,18 +873,29 @@ bool write_text(const fs::path& f, const std::string& s)
 
 std::wstring roster_key(const std::string& src) { return src.empty() ? L"_own" : L"mod-" + widen(src); }
 
-// Builds savedata\<title>0200 from mods\<mod>\roster: SYS-DATA, a PARAM.SFO like the
-// game writes (ps3_psf_build), the mod's ICON0.PNG or the profile save's. title =
+// A mod's roster file: roster\SYS-DATA, else its nhlng.db (#378); "" = it has none.
+fs::path mod_roster_file(const fs::path& mod)
+{
+    std::error_code ec;
+    for (const fs::path& f : { mod / "roster" / "SYS-DATA", mod / "USRDIR" / "db" / "nhlng.db" })
+        if (fs::is_regular_file(f, ec)) return f;
+    return {};
+}
+
+// Builds savedata\<title>0200 from a mod's roster: its SYS-DATA, a PARAM.SFO like the
+// game writes (ps3_psf_build), the mod's roster\ICON0.PNG or the profile save's. title =
 // save_title_id (#346): BLUS31540, or BLES02153 on a PAL install.
-std::string build_roster_save(const fs::path& mod_roster, const fs::path& save, const std::string& name,
-                              const std::string& title)
+std::string build_roster_save(const fs::path& mod_roster, const std::vector<uint8_t>& data, const fs::path& save,
+                              const std::string& name, const std::string& title)
 {
     std::error_code ec;
     const std::string dir_name = title + "0200";
     const fs::path dir = save / widen(dir_name);
     fs::create_directories(dir, ec);
-    if (!CopyFileW((mod_roster / L"SYS-DATA").c_str(), (dir / L"SYS-DATA").c_str(), FALSE))
-        return "cannot copy the roster's SYS-DATA";
+    FILE* sd = _wfopen((dir / L"SYS-DATA").c_str(), L"wb");
+    if (!sd) return "cannot write the roster's SYS-DATA";
+    const bool wrote = fwrite(data.data(), 1, data.size(), sd) == data.size();
+    if (fclose(sd) != 0 || !wrote) return "cannot write the roster's SYS-DATA";
     uint8_t sfo[4096];
     const char* game = title == kTitleIdEu ? "NHL\xE2\x84\xA2 Legacy" : "NHL\xC2\xAE Legacy Edition";   // the disc's TITLE
     const size_t n = ps3_psf_build(sfo, sizeof sfo, dir_name.c_str(), game, name.c_str(), "Rosters", 0, "000");
@@ -918,9 +938,12 @@ std::string ensure_stock_roster(const fs::path& inst, const fs::path& save, cons
     fs::path disc = widen(ini.get("paths", "disc", "game"));
     if (disc.is_relative()) disc = inst / disc;
     std::vector<uint8_t> data;
-    std::string e = stock_roster_save({ disc / "PS3_GAME" / "USRDIR" / "cacheboot.big",
-                                        inst / "data" / "hdd1" / "cache" / widen(title) / "cacheboot.big",
-                                        inst / "data" / "hdd1" / "cache" / kTitleId / "cacheboot.big" }, data);
+    // the enabled mods' nhlng.db as compose_hdd0 placed it (#378: it is what the game would play), else the disc's
+    std::string e = stock_roster_save({ inst / "data" / "hdd0" / "game" / kTitleId / "USRDIR" / "db" / "nhlng.db" }, data);
+    if (!e.empty())
+        e = stock_roster_save({ disc / "PS3_GAME" / "USRDIR" / "cacheboot.big",
+                                inst / "data" / "hdd1" / "cache" / widen(title) / "cacheboot.big",
+                                inst / "data" / "hdd1" / "cache" / kTitleId / "cacheboot.big" }, data);
     if (!e.empty()) return e;
     const std::string dir_name = title + "0200";
     const fs::path dir = save / widen(dir_name);
@@ -955,18 +978,37 @@ std::string apply_roster(const std::wstring& install_dir, std::string* summary)
 
     std::string want = active_roster(install_dir);
     const fs::path mod_roster = inst / "mods" / fs::path(widen(want)) / "roster";
-    if (!want.empty() && !fs::is_regular_file(mod_roster / "SYS-DATA", ec)) {
+    const fs::path mod_file = want.empty() ? fs::path() : mod_roster_file(inst / "mods" / fs::path(widen(want)));
+    std::vector<uint8_t> data;   // the wanted roster as a save, made before anything is moved
+    if (!want.empty() && mod_file.empty()) {
         if (summary) *summary = "roster of '" + want + "' not found -- using your own";
         want.clear();
+    } else if (!want.empty()) {
+        std::string e;
+        if (mod_file.filename() == "nhlng.db") e = stock_roster_save({ mod_file }, data);
+        else if (!read_file(mod_file, data)) e = "cannot read the roster's SYS-DATA";
+        if (!e.empty()) {
+            Ini ini;
+            ini.load((inst / "nhl_settings.ini").wstring());
+            if (!ini.get("launcher", "roster").empty()) return e;   // the player picked it: say so
+            if (summary) *summary = "roster of '" + want + "' not used: " + e;   // the default: play on without it
+            want.clear();
+        }
     }
     // the mod's roster file as last placed: a changed file (an updated mod) is rebuilt
-    const std::string want_src = want.empty() ? "" : sha1_file(mod_roster / "SYS-DATA");
+    const std::string want_src = want.empty() ? "" : sha1_file(mod_file);
     const std::string cur = read_text(stash / "active.txt");
     if (cur == want) {
         if (want.empty()) return ensure_stock_roster(inst, save, title, summary);
         if (read_text(stash / "active-src.txt") == want_src) return "";
-        fs::remove_all(save / mod_save, ec);
-        if (std::string e = build_roster_save(mod_roster, save, want, title); !e.empty()) return e;
+        // in-game edits to the old version are kept aside, not deleted: the mod's file may change often (#378)
+        if (fs::exists(save / mod_save, ec)) {
+            const fs::path old = stash / (roster_key(want) + L".old-" + std::to_wstring(GetTickCount64()));
+            fs::create_directories(old, ec);
+            fs::rename(save / mod_save, old / mod_save, ec);
+            if (ec) return "cannot move roster save " + narrow(mod_save) + " (is the game still running?)";
+        }
+        if (std::string e = build_roster_save(mod_roster, data, save, want, title); !e.empty()) return e;
         write_text(stash / "active-src.txt", want_src);
         if (summary) *summary = "roster '" + want + "' updated from the mod";
         return "";
@@ -993,7 +1035,7 @@ std::string apply_roster(const std::wstring& install_dir, std::string* summary)
         fs::remove_all(in, ec);
     } else if (!want.empty()) {
         if (fs::exists(in, ec)) fs::rename(in, fs::path(in.wstring() + L".old-" + std::to_wstring(GetTickCount64())), ec);
-        if (std::string e = build_roster_save(mod_roster, save, want, title); !e.empty()) return e;
+        if (std::string e = build_roster_save(mod_roster, data, save, want, title); !e.empty()) return e;
     }
     write_text(stash / "active.txt", want);
     write_text(stash / "active-src.txt", want_src);

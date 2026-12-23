@@ -45,7 +45,8 @@ struct ModInfo {
     std::string name;   // folder name under mods\ (UTF-8)
     int files = 0;
     bool enabled = true;
-    bool roster = false;   // has roster\SYS-DATA (#257)
+    bool roster = false;   // has roster\SYS-DATA (#257) or USRDIR\db\nhlng.db (#378)
+    bool roster_db = false;   // has USRDIR\db\nhlng.db: its roster is the default while the mod is on (#378)
 };
 // Mods in <install>\mods with their on/off state from nhl_settings.ini [mods], in
 // load order: [launcher] mod_order = names joined by '|' (no file name can hold one),
@@ -67,11 +68,14 @@ std::string import_mod(const std::wstring& install_dir, const std::wstring& src,
 // load order wins). "" or an error; summary gets a one-line result.
 std::string compose_hdd0(const std::wstring& install_dir, std::string* summary);
 // Rosters (#257): a mod may carry roster\SYS-DATA (a roster save's data, as RPCS3 /
-// save tools export it). One roster source is active: [launcher] roster = mod name,
-// "" = the player's own saved rosters / the game's built-in one. apply_roster puts the
-// active source in the save slot the game auto-loads at boot; "" or an error.
-std::string active_roster(const std::wstring& install_dir);
-void set_active_roster(const std::wstring& install_dir, const std::string& mod);
+// save tools export it), or just its own game database USRDIR\db\nhlng.db (#378). One roster
+// source is active. [launcher] roster = a mod name, kOwnRoster = the player's own saved rosters /
+// the game's built-in one, "" = not chosen: the highest enabled mod with an nhlng.db, else your
+// own. active_roster gives the mod name, "" = your own (pass the mods if already listed).
+// apply_roster puts the active source in the save slot the game auto-loads at boot; "" or an error.
+inline constexpr const char* kOwnRoster = "*own";   // '*' cannot be in a folder name
+std::string active_roster(const std::wstring& install_dir, const std::vector<ModInfo>* mods = nullptr);
+void set_active_roster(const std::wstring& install_dir, const std::string& choice);
 std::string apply_roster(const std::wstring& install_dir, std::string* summary);
 
 struct InstallProgress {
