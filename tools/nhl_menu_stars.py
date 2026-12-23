@@ -7,15 +7,16 @@
               and the export after it: each file is taken from the first folder that has it, so its art is kept.
   --images    the pictures (.png .jpg .webp .bmp), shown full screen: 16:9, 2048x1152 or larger is best.
   --backdrop  the picture behind them, seen while one fades to the next (default: black)
-  --column    a picture for the menu column in place of the favourite team's player (395x592; default: none)
+  --column    a picture for the top of the menu column (395x592), or "none" for an empty one. Default: the game's or
+              your mod's own, artassets/playermenubackgrounds/<team>_0.big
   --shade     darken the left side for the menu text, 0 to 1 (default 0: the pictures are used as they are)
   --hold      seconds each picture stays (default 10)
   --name      the mod's name (default "Main Menu Stars")
   --out       folder for <name>.zip (default: the current folder)
 
 What it changes: game/background/nhlmainmenubackground.big (the script of the background: hides the studio, loads
-artAssets/mainMenuStars/star_<n>.swf at random, fades and slowly zooms it) and game/menus/mainmenuitems.big (the
-column's picture). To change the pictures later, run it again with another folder.
+artAssets/mainMenuStars/star_<n>.swf at random, fades and slowly zooms it) and, with --column only,
+game/menus/mainmenuitems.big (the column's picture). To change the pictures later, run it again with another folder.
 """
 import argparse
 import io
@@ -378,13 +379,14 @@ def main():
     geometry = dict(template)["3"]
     backdrop = cover(Image.open(a.backdrop), W, H) if a.backdrop else Image.new("RGB", (W, H))
     files = {
-        BACKGROUND: write_big(patch_background(source(BACKGROUND), geometry, shade(backdrop, a.shade), len(pics), a.hold)),
-        MENU: write_big(patch_menu(source(MENU)))}
+        BACKGROUND: write_big(patch_background(source(BACKGROUND), geometry, shade(backdrop, a.shade), len(pics), a.hold))}
     if a.column:
-        files["fe/ion/artassets/mainmenustars/column.big"] = picture_big(
-            template, dds_rgba(Image.open(a.column), 512, 1024), 395, 592, 512, 1024)
-    else:
-        files["fe/ion/artassets/mainmenustars/column.big"] = picture_big(template, dds_clear(), 395, 592, 32, 32)
+        files[MENU] = write_big(patch_menu(source(MENU)))
+        if a.column == "none":
+            files["fe/ion/artassets/mainmenustars/column.big"] = picture_big(template, dds_clear(), 395, 592, 32, 32)
+        else:
+            files["fe/ion/artassets/mainmenustars/column.big"] = picture_big(
+                template, dds_rgba(Image.open(a.column), 512, 1024), 395, 592, 512, 1024)
     for i, f in enumerate(pics):
         im = shade(cover(Image.open(os.path.join(a.images, f)), 2048, 1152), a.shade)
         files["fe/ion/artassets/mainmenustars/star_%d.big" % i] = picture_big(template, dds(im, 2048, 1024), W, H, 2048, 1024)
