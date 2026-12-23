@@ -9,8 +9,8 @@ the game's own archives. Needs numpy and an ffmpeg with the xma1 decoder. The re
 <mod folder>/USRDIR/audio/... for the launcher's mods list. No game data is part of this script.
 
 2K8 is another engine, so unlike NHL 14's files (nhl_commentary_port.py) nothing can be copied over. Kept
-from Legacy are its triggers and scripts, which decide what is worth saying; only three contexts change,
-see OPENING_FACEOFFS. Replaced is what a speech event answers with: nhl_2k8_commentary_map.txt lists 2K8's
+from Legacy are its triggers and scripts, which decide what is worth saying; a few contexts change, see
+OPENING_FACEOFFS and PLAYOFF_SIGNOFF. Replaced is what a speech event answers with: the map file lists 2K8's
 lines for each event, and this script writes
 
   sentencedata.bin   event -> sentences, a sentence -> phrases with their parameters
@@ -61,6 +61,11 @@ OPENING_FACEOFFS = {"PP_SETUP_1SHOT_PER_NO_GOALS": ("Time_pregame", "Period_2nd"
                     "Fight_Effect_Was_Winning_Still_Winning": ("Time_pregame", "Period_3rd", "clock_stopped"),
                     "Fight_Effect_Was_Losing_Now_Winning": ("Period_any_OT", "+_Context_RUN_ONCE", "clock_stopped")}
 OPENING_PRIORITY = 400
+# 2K8 signs off a playoff night with a line about the round and the game. Legacy's sign-off does not know them, but
+# the context that sums up a playoff game at the final horn does. The two swap their events, and the latter is
+# switched off. The generic sign-offs have priority 200 as well, so the playoff ones move ahead of them.
+PLAYOFF_SIGNOFF, PLAYOFF_SUMMARY = "Gameover_Signoff_Playoff", "Playoff_Extro_NHL_Gary_Solo"
+SIGNOFF_PRIORITY = {PLAYOFF_SIGNOFF: 201, "Gameover_Signoff_Stanley_Cup": 202}
 
 
 # ---- NHL 2K8's archive -------------------------------------------------------------------------------
@@ -456,7 +461,7 @@ class Phrases:
         """0-0 by period: "No score here in the first" and so on"""
         out = {}
         for g, label in ((9401, "FIRST_PERIOD"), (9402, "SECOND_PERIOD"), (9403, "THIRD_PERIOD")):
-            out[0, self.value["period"][label]] = tuple(("lines", c) for c in self.group(str(g)))
+            out[0, self.value["period"][label]] = self.line(g)
         return Phrase("SCORELESS", ("recap_score", "period"), out)
 
     def rivalry(self):
@@ -467,6 +472,33 @@ class Phrases:
             pair = [next(k for k, v in NHL.items() if v == x) for x in ((g - 22001) // 10, visitors[i])]
             out[tuple(pair)] = (("lines", start + i),)
         return Phrase("RIVALRY", ("team_home", "team_away"), out)
+
+    def playoff_intro(self):
+        """1630 + 10 * (0 west, 1 east, 2 west, ..) + game - 1 for three rounds, 1690 + game - 1 for the final"""
+        out, rounds, sides = {}, self.value["part1_playoff_round"], self.value["part1_conference"]
+        for game in range(1, 8):
+            for side, conference in enumerate(("WESTERN_CONFERENCE", "EASTERN_CONFERENCE")):
+                for r in range(3):
+                    out[rounds[f"ROUND_{r + 1}"], 10 * game + 7, sides[conference]] = self.line(1629 + 20 * r + 10 * side + game)
+            for conference in ("WESTERN_CONFERENCE", "EASTERN_CONFERENCE", "GENERIC_CONFERENCE"):
+                out[rounds["ROUND_4"], 10 * game + 7, sides[conference]] = self.line(1689 + game)
+        return Phrase("PLAYOFF_INTRO", ("part1_playoff_round", "part1_game_X_of_X", "part1_conference"), out)
+
+    def playoff_signoff(self):
+        """1530, 1550, 1570, 1590 for the rounds: + games played - 1 while the series goes on, + 6 for its end
+        in seven games, + 7, 8, 9 in four, five, six. The series stands as it is after tonight's game."""
+        out, rounds, series = {}, self.value["ft_playoff_round"], self.value["ft_series_position"]
+        for r in range(4):
+            for label, position in series.items():
+                m = re.fullmatch(r"(?:UP|DOWN|TIED)_(\d)_(\d)", label)
+                if m:
+                    games = int(m[1]) + int(m[2])
+                    add = games - 1 if "4" not in m.groups() else {7: 6, 4: 7, 5: 8, 6: 9}[games]
+                    out[rounds[f"ROUND_{r + 1}"], 10 * games + 7, position] = self.line(1530 + 20 * r + add)
+        return Phrase("PLAYOFF_SIGNOFF", ("ft_playoff_round", "ft_game_X_of_X", "ft_series_position"), out)
+
+    def line(self, g):
+        return tuple(("lines", c) for c in self.group(f"{g}*"))
 
     def by_value(self, token):
         name, _, rest = token[1:-1].strip().partition(" ")
@@ -500,6 +532,10 @@ class Phrases:
                 p = self.scoreless()
             elif token == "RIVALRY":
                 p = self.rivalry()
+            elif token == "PLAYOFF_INTRO":
+                p = self.playoff_intro()
+            elif token == "PLAYOFF_SIGNOFF":
+                p = self.playoff_signoff()
             elif token == "_":
                 p = Phrase("_", (), {(): (("silence", 0),)})
             elif token[0] == "{":
@@ -658,11 +694,11 @@ def build(mapped, events, legacy, param_id, sample):
     return out, {k: tuple(sorted(v)) for k, v in graffiti.items()}
 
 
-def rebuild_faceoffs(d):
-    """contexts.bin with the contexts of OPENING_FACEOFFS rebuilt in place.
+def rebuild_contexts(d):
+    """contexts.bin with OPENING_FACEOFFS and PLAYOFF_SIGNOFF put into effect.
 
     A table {number, record} stands right before the first record. Record: [1] priority, [2] conditions << 24 |
-    groups << 16 | probability, [12] list of conditions, [13] list of groups, [14] name. Condition: arguments,
+    groups << 16 | probability, [9] speech event, [12] list of conditions, [13] list of groups, [14] name. Condition: arguments,
     their list, script, name. The conditions used here have no arguments."""
     need(d[:8] == b"CTX0PS30", "not a context table")
     d, count, words = bytearray(d), u32(d, 0x10), u32(d, 0x28)
@@ -687,6 +723,13 @@ def rebuild_faceoffs(d):
         struct.pack_into(">I", d, o + 4, OPENING_PRIORITY)
         d[o + 8], d[o + 9] = len(wanted), 0         # in no group, so that nothing else counts as said
         struct.pack_into(">I", d, o + 52, 0xFFFFFFFF)
+    need(all(n in found for n in (*SIGNOFF_PRIORITY, PLAYOFF_SUMMARY)), "contexts.bin: no playoff sign-off found")
+    for name, priority in SIGNOFF_PRIORITY.items():
+        struct.pack_into(">I", d, found[name][0] + 4, priority)
+    (a, _), (b, conditions) = found[PLAYOFF_SIGNOFF], found[PLAYOFF_SUMMARY]
+    d[a + 36:a + 40], d[b + 36:b + 40] = d[b + 36:b + 40], d[a + 36:a + 40]
+    need(not u32(d, conditions[0]), "contexts.bin: the first condition of the playoff summary has arguments")
+    d[conditions[0]:conditions[0] + 16] = scripts["_FALSE"]
     return bytes(d)
 
 
@@ -807,7 +850,7 @@ def main():
     g = Graffiti(files["pbp_eng_graffitidata.bin"])
     legacy_events = sen.events
     sen.events, g.map = build(mapped, events, legacy_events, param_id, sample)
-    files["pbp_eng_contexts.bin"] = rebuild_faceoffs(files["pbp_eng_contexts.bin"])
+    files["pbp_eng_contexts.bin"] = rebuild_contexts(files["pbp_eng_contexts.bin"])
     files["pbp_eng_sentencedata.bin"] = sen.pack()
     files["pbp_eng_graffitidata.bin"] = g.pack()
     files["pbp_eng_samples.sbr"] = pack_sbr(files["pbp_eng_samples.sbr"], sizes)
