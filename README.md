@@ -44,6 +44,11 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   art and even loudness. The launcher rebuilds the music bank when you press PLAY.
 - **Audio packs** (v1.0.1): share playlists plus your Custom Audio choices as one
   `.nhlaudio` file; dropping one on the launcher installs it.
+- **Anthems by team name**: a mod can ship `USRDIR/anthems/anthems.ini`, a list of cities and countries
+  with the anthem each one gets. Without it the game goes by the stock art ids, which is wrong for a
+  roster that puts other teams there. An example is in `examples/anthems`.
+- **Pregame intro by league**: a mod can ship `USRDIR/intros/intros.ini` with the team run out or the
+  anthem per home league (or home team). An example is in `examples/intros`.
 - **PlayStation controllers** (v1.0.2): the PS5 DualSense and PS4 DualShock 4 work
   natively, without Steam Input or DS4Windows. A small raw-HID reader in `cellPad.c`
   handles USB and Bluetooth, rumble and the player-colour light bar, merged with
