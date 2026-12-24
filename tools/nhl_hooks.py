@@ -24,6 +24,8 @@ Hooks:
   NOCROWD     func_0156905C / func_0145AD30 entry: NHL_NO_CROWD switch (LOCAL_PATCHES #294).
   SAVEBACK    func_00FBBF18 entry: back out of the save list without the failed-load dialog
               (LOCAL_PATCHES #296).
+  LOOKROWS    func_00197698, LOOKGET func_0018F6C0, LOOKSET func_0018DDA8 entries (nhl_look.cpp): the
+              Broadcast Look row on the Visual Settings page (LOCAL_PATCHES #382).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -122,6 +124,36 @@ HOOKS = [
         "edits": [
             ("void func_00FBBF18(ppu_context* ctx) {",
              "        if (cellSaveData_take_list_back() && (int32_t)vm_read32(ctx->gpr[3] + 0x28) == 1) { vm_write32(vm_read32(vm_read32(ctx->gpr[3] + 0x18) + 0x4C) + 0x10, 1); vm_write32(ctx->gpr[3] + 0x20, 1); return; }   /* [NHL-SAVEBACK] hand-added: backed out of the save list: answer Cancel (button 1) to the failed-load dialog without opening it, func_00FAF848 polls it next update, LOCAL_PATCHES #296 */"),
+        ],
+    },
+    {
+        "name": "LOOKROWS",
+        "marker": "[NHL-LOOKROWS]",
+        "func": "void func_00197698(ppu_context* ctx) {",
+        "before_func": 'extern "C" void nhl_look_rows(uint32_t page);   /* [NHL-LOOKROWS] */',
+        "edits": [
+            ("void func_00197698(ppu_context* ctx) {",
+             "        nhl_look_rows((uint32_t)ctx->gpr[5]);   /* [NHL-LOOKROWS] hand-added: Broadcast Look on the Visual Settings page, LOCAL_PATCHES #382 */"),
+        ],
+    },
+    {
+        "name": "LOOKGET",
+        "marker": "[NHL-LOOKGET]",
+        "func": "void func_0018F6C0(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_look_get(ppu_context* ctx);   /* [NHL-LOOKGET] */',
+        "edits": [
+            ("void func_0018F6C0(ppu_context* ctx) {",
+             "        if (nhl_look_get(ctx)) return;   /* [NHL-LOOKGET] hand-added: Broadcast Look on the Visual Settings page, LOCAL_PATCHES #382 */"),
+        ],
+    },
+    {
+        "name": "LOOKSET",
+        "marker": "[NHL-LOOKSET]",
+        "func": "void func_0018DDA8(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_look_set(ppu_context* ctx);   /* [NHL-LOOKSET] */',
+        "edits": [
+            ("void func_0018DDA8(ppu_context* ctx) {",
+             "        if (nhl_look_set(ctx)) return;   /* [NHL-LOOKSET] hand-added: Broadcast Look on the Visual Settings page, LOCAL_PATCHES #382 */"),
         ],
     },
     {

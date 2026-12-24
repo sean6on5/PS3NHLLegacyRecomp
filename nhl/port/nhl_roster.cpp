@@ -1871,10 +1871,12 @@ extern "C" void nhl_teampacks_boot(void)
  * (guest `out`, `size` bytes). Hook [NHL-333] in func_000D9EEC (the text database lookup). */
 extern "C" int nhl_loc_teams = 0;
 extern "C" uint32_t ppu_hle_inject_base;
+extern "C" int nhl_look_text(uint32_t out, const char* key, uint32_t size);   /* nhl_look.cpp */
 extern "C" int nhl_loc_team_text(uint32_t out, uint32_t key, uint32_t size)
 {
     const char* k = (const char*)vm_base + key;
     if (size < 2) return 0;
+    if (nhl_look_text(out, k, size)) return 1;   /* [NHL-382] the Broadcast Look row */
     /* [#334] a new league's name (#332 table strings at inject + 0x140100, 32 bytes each, leagues 22..31)
      * used as a text key -- Season's League type menu (tmplay57: blank) -- is its own text */
     const uint32_t lstr = ppu_hle_inject_base + 0x00140100u, gstr = ppu_hle_inject_base + 0x00140800u;   /* [NHL-335] + group names (nhl_groups.cpp) */

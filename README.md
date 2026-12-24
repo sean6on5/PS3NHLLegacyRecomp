@@ -128,6 +128,10 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   options; GAME PATCH has the changes to the game itself. Settings are saved to
   `nhl_settings.ini`.
 - **Mods**: install, enable or disable, and reorder mods.
+- **Broadcast Look** (Visual Settings, in the game): shows matches as a TV of the 70s, the 80s/90s or the 00s would
+  have. Off by default; F10 switches between the looks during a match.
+  A mod whose leagues are decades can add `USRDIR/look/look.ini`; the setting then starts at By Decade and
+  follows the home team's league.
 - **Report a problem**: builds one zip with your note, your PC's specs (CPU, GPU and
   Windows version), the settings, the last two game logs and any F9 frame captures.
   You choose where to send it.

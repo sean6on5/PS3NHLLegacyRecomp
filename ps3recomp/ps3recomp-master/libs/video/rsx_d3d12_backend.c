@@ -31,6 +31,7 @@
 #endif
 #include <windows.h>
 #include "rsx_win32_close.h"   /* #347 */
+#include "rsx_broadcast_look.h"   /* #382 */
 
 /* D3D12 headers */
 #include <d3d12.h>
@@ -1283,6 +1284,7 @@ static volatile LONG s_live_cull = 0;
 static volatile LONG s_live_depth = 0;
 
 /* [#163] scaled present / fullscreen state, defined with the blit below */
+extern void (*g_present_look_key_hook)(void);   /* #382 */
 static int s_sc_on; static int s_fs; static volatile LONG s_sc_resize;
 static void sc_toggle_fullscreen(HWND hwnd);
 
@@ -1342,7 +1344,10 @@ static LRESULT CALLBACK d3d12_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             g_hitch_mark_tick = (long)GetMessageTime(); InterlockedIncrement(&g_hitch_mark_req); }
         return 0;
     case WM_SYSKEYDOWN:   /* F10 arrives as a system key (it would open the window menu) */
-        if (wp == VK_F10) return 0;   /* (#251: it toggled FXAA, now removed) */
+        if (wp == VK_F10) {   /* #382: next Broadcast Look */
+            if (!(lp & (1 << 30)) && g_present_look_key_hook) g_present_look_key_hook();
+            return 0;
+        }
         break;
     case WM_KEYDOWN:
         if (wp == VK_ESCAPE) {   /* [#347, PR #10] same as the X: confirm first */
@@ -1454,6 +1459,63 @@ static int sc_get_buffers(void)
 /* [NHL local patch #247] FXAA present pass: removed by #251 (MSAA #249 covers the scene edges; FXAA
  * smeared text/UI, user 2026-10-28). #250 had already removed its bicubic + sharpen upscale. */
 
+/* [NHL local patch #382] Broadcast Look: which shader the last blit uses, asked once per frame
+ * (0 = the plain one; nhl_look.cpp). The looks' pipelines are made when first needed. */
+int (*g_present_look_hook)(void) = 0;
+void (*g_present_look_key_hook)(void) = 0;   /* F10 */
+static ID3D12PipelineState* s_sc_look_pso[RSX_LOOK_COUNT];
+
+/* the blit pipeline with the plain pixel shader (look 0) or a broadcast look's; NULL = failed */
+static ID3D12PipelineState* sc_make_pso(int look)
+{
+    static const char vs[] =
+        "struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };\n"
+        "O main(uint id : SV_VertexID) { O o; o.uv = float2((id << 1) & 2, id & 2);\n"
+        "  o.p = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n";
+    static const char plain[] =
+        "Texture2D t : register(t0); SamplerState s : register(s0);\n"
+        "float4 main(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { return float4(t.Sample(s, uv).rgb, 1); }\n";
+    const char num[2] = { (char)('0' + look), 0 };
+    const D3D_SHADER_MACRO def[2] = { { "LOOK", num }, { NULL, NULL } };
+    const char* ps = look ? k_rsx_look_ps : plain;
+    ID3D12PipelineState* pso = NULL;
+    ID3DBlob* vb = NULL; ID3DBlob* pb = NULL; ID3DBlob* e = NULL;
+    if (FAILED(D3DCompile(vs, sizeof(vs) - 1, "sc_vs", NULL, NULL, "main", "vs_5_0", 0, 0, &vb, &e)) ||
+        FAILED(D3DCompile(ps, strlen(ps), "sc_ps", def, NULL, "main", "ps_5_0", 0, 0, &pb, &e))) {
+        if (e) { printf("[SCALE] blit shader %d: %s\n", look, (const char*)e->lpVtbl->GetBufferPointer(e)); e->lpVtbl->Release(e); }
+        if (vb) vb->lpVtbl->Release(vb);
+        return NULL; }
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = {0};
+    pd.pRootSignature = s_sc_rs;
+    pd.VS.pShaderBytecode = vb->lpVtbl->GetBufferPointer(vb); pd.VS.BytecodeLength = vb->lpVtbl->GetBufferSize(vb);
+    pd.PS.pShaderBytecode = pb->lpVtbl->GetBufferPointer(pb); pd.PS.BytecodeLength = pb->lpVtbl->GetBufferSize(pb);
+    pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
+    pd.SampleMask = 0xFFFFFFFFu;
+    pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
+    pd.RasterizerState.DepthClipEnable = TRUE;
+    pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    pd.NumRenderTargets = 1; pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; pd.SampleDesc.Count = 1;
+    if (FAILED(s_d3d.device->lpVtbl->CreateGraphicsPipelineState(s_d3d.device, &pd, &IID_ID3D12PipelineState, (void**)&pso))) {
+        if (look) printf("[SCALE] blit pipeline for look %d failed\n", look);
+        pso = NULL; }
+    vb->lpVtbl->Release(vb); pb->lpVtbl->Release(pb);
+    if (pso && look) printf("[SCALE] broadcast look %d ready\n", look);
+    return pso;
+}
+
+/* this frame's blit pipeline; *look = the look it draws */
+static ID3D12PipelineState* sc_pick_pso(int* look)
+{
+    static int tried[RSX_LOOK_COUNT];
+    const int l = g_present_look_hook ? g_present_look_hook() : 0;
+    *look = 0;
+    if (l <= 0 || l >= RSX_LOOK_COUNT) return s_sc_pso;
+    if (!tried[l]) { tried[l] = 1; s_sc_look_pso[l] = sc_make_pso(l); }
+    if (!s_sc_look_pso[l]) return s_sc_pso;
+    *look = l;
+    return s_sc_look_pso[l];
+}
+
 /* own guest-size surfaces (in render_targets[] + rtv_heap, as the swap-chain
  * buffers were), the swap-chain RTVs, the SRVs and the blit pipeline */
 static int sc_init(u32 width, u32 height)
@@ -1488,16 +1550,19 @@ static int sc_init(u32 width, u32 height)
             dev->lpVtbl->CreateShaderResourceView(dev, s_d3d.render_targets[i], NULL, h); }
     {   D3D12_DESCRIPTOR_RANGE range = {0};
         range.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV; range.NumDescriptors = 1;
-        D3D12_ROOT_PARAMETER rp = {0};
-        rp.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        rp.DescriptorTable.NumDescriptorRanges = 1; rp.DescriptorTable.pDescriptorRanges = &range;
-        rp.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        D3D12_ROOT_PARAMETER rp[2] = {0};
+        rp[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rp[0].DescriptorTable.NumDescriptorRanges = 1; rp[0].DescriptorTable.pDescriptorRanges = &range;
+        rp[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        rp[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;   /* #382: b0 of the looks */
+        rp[1].Constants.Num32BitValues = 4;
+        rp[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_STATIC_SAMPLER_DESC ss = {0};
         ss.Filter = getenv("NHL_SCALE_POINT") ? D3D12_FILTER_MIN_MAG_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_LINEAR;
         ss.AddressU = ss.AddressV = ss.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
         ss.MaxLOD = D3D12_FLOAT32_MAX; ss.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         D3D12_ROOT_SIGNATURE_DESC rd = {0};
-        rd.NumParameters = 1; rd.pParameters = &rp; rd.NumStaticSamplers = 1; rd.pStaticSamplers = &ss;
+        rd.NumParameters = 2; rd.pParameters = rp; rd.NumStaticSamplers = 1; rd.pStaticSamplers = &ss;
         ID3DBlob* sig = NULL; ID3DBlob* err = NULL;
         if (FAILED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, &sig, &err))) {
             if (err) err->lpVtbl->Release(err); return -1; }
@@ -1505,32 +1570,8 @@ static int sc_init(u32 width, u32 height)
                          sig->lpVtbl->GetBufferSize(sig), &IID_ID3D12RootSignature, (void**)&s_sc_rs);
         sig->lpVtbl->Release(sig);
         if (FAILED(hr)) return -1; }
-    {   static const char vs[] =
-            "struct O { float4 p : SV_Position; float2 uv : TEXCOORD0; };\n"
-            "O main(uint id : SV_VertexID) { O o; o.uv = float2((id << 1) & 2, id & 2);\n"
-            "  o.p = float4(o.uv * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n";
-        static const char ps[] =
-            "Texture2D t : register(t0); SamplerState s : register(s0);\n"
-            "float4 main(float4 p : SV_Position, float2 uv : TEXCOORD0) : SV_Target { return float4(t.Sample(s, uv).rgb, 1); }\n";
-        ID3DBlob* vb = NULL; ID3DBlob* pb = NULL; ID3DBlob* e = NULL;
-        if (FAILED(D3DCompile(vs, sizeof(vs) - 1, "sc_vs", NULL, NULL, "main", "vs_5_0", 0, 0, &vb, &e)) ||
-            FAILED(D3DCompile(ps, sizeof(ps) - 1, "sc_ps", NULL, NULL, "main", "ps_5_0", 0, 0, &pb, &e))) {
-            if (e) { printf("[SCALE] blit shader: %s\n", (const char*)e->lpVtbl->GetBufferPointer(e)); e->lpVtbl->Release(e); }
-            return -1; }
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC pd = {0};
-        pd.pRootSignature = s_sc_rs;
-        pd.VS.pShaderBytecode = vb->lpVtbl->GetBufferPointer(vb); pd.VS.BytecodeLength = vb->lpVtbl->GetBufferSize(vb);
-        pd.PS.pShaderBytecode = pb->lpVtbl->GetBufferPointer(pb); pd.PS.BytecodeLength = pb->lpVtbl->GetBufferSize(pb);
-        pd.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-        pd.SampleMask = 0xFFFFFFFFu;
-        pd.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID; pd.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        pd.RasterizerState.DepthClipEnable = TRUE;
-        pd.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        pd.NumRenderTargets = 1; pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; pd.SampleDesc.Count = 1;
-        HRESULT hr = dev->lpVtbl->CreateGraphicsPipelineState(dev, &pd, &IID_ID3D12PipelineState, (void**)&s_sc_pso);
-        vb->lpVtbl->Release(vb); pb->lpVtbl->Release(pb);
-        if (FAILED(hr)) return -1; }
-    return 0;
+    s_sc_pso = sc_make_pso(0);
+    return s_sc_pso ? 0 : -1;
 }
 
 /* swap chain to the window's current client size (ticker thread, GPU idle first) */
@@ -1659,7 +1700,13 @@ static void sc_blit(u32 fi)
     cl->lpVtbl->RSSetViewports(cl, 1, &vp);
     cl->lpVtbl->RSSetScissorRects(cl, 1, &sc);
     cl->lpVtbl->SetGraphicsRootSignature(cl, s_sc_rs);
-    cl->lpVtbl->SetPipelineState(cl, s_sc_pso);   /* plain bilinear stretch (#250: no sharp upscale) */
+    int look;
+    cl->lpVtbl->SetPipelineState(cl, sc_pick_pso(&look));   /* plain bilinear stretch (#250: no sharp upscale), or a look (#382) */
+    if (look) {
+        static u32 frame;
+        const float k[4] = { vw, vh, (float)(frame++ % 1024u), 0.0f };
+        cl->lpVtbl->SetGraphicsRoot32BitConstants(cl, 1, 4, k, 0);
+    }
     cl->lpVtbl->SetDescriptorHeaps(cl, 1, &s_sc_srv_heap);
     D3D12_GPU_DESCRIPTOR_HANDLE g;
     s_sc_srv_heap->lpVtbl->GetGPUDescriptorHandleForHeapStart(s_sc_srv_heap, &g);
