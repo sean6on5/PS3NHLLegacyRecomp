@@ -25,12 +25,25 @@
  * Descriptor 98 (SCREEN_ANGLE, id 136) is a leftover on no page, and the game's own set / get
  * (func_0018DDA8, func_0018F6C0) do nothing with its id: it becomes the row, and hooks [NHL-COMMSET] /
  * [NHL-COMMGET] answer for it. The row leaves the page while a match is loaded. The choice is kept in
- * commentary_team.txt in the user folder. */
+ * commentary_team.txt in the user folder.
+ *
+ * By Decade. A mod may ship USRDIR/commentary/commentary.ini, the teams per home league (and, over
+ * that, per home team), for mods whose leagues are decades (as rules.ini, #385):
+ *   [leagues]                [teams]
+ *   0 = emrick               252 = cole
+ *   1 = emrick, cole
+ * With several teams on a line one of them is picked for every match. With that file the row gets By
+ * Decade as its first choice, and it is the default. A league it does not list, and any team that is
+ * not installed, leaves the game's own announcers. Without the file the default is the game's own.
+ * Home team: match object [0x0222FF14], record [+0x7C], u16 +4 = team id, u16 +0x5A = league
+ * (func_003626C0, as nhl_broadcast.cpp). */
 #include "ppu_recomp.h"
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -54,16 +67,17 @@ const Team kTeams[] = {   /* 0 = the game's own */
     { "cole",   "NHLC_COLE",   "Bob Cole & Harry Neale" },
 };
 const int kTeamCount = 3;
-enum { kRandom = kTeamCount, kHome, kChoices };   /* choices after the teams */
-const char* const kChoiceName[kChoices] = { "emrick", "thorne", "cole", "random", "home" };
+enum { kRandom = kTeamCount, kDecade, kChoices };   /* choices after the teams */
+const char* const kChoiceName[kChoices] = { "emrick", "thorne", "cole", "random", "decade" };
 
 struct Text { const char* key; const char* text; };
 const Text kText[] = {
     { "NHLC_TEAM", "Commentary Team" },
     { "NHLC_TEAM_Desc", "Choose who calls your games. Random picks a team for every game. Can only be changed outside of a game." },
     { "NHLC_RANDOM", "Random" },
-    { "NHLC_HOME", "By Home Team" },
+    { "NHLC_DECADE", "By Decade" },
 };
+const char kDecadeDesc[] = "Choose who calls your games. By Decade: announcers of the home team's era. Random picks a team for every game. Can only be changed outside of a game.";
 
 /* ---- the files ---------------------------------------------------------------------------- */
 
@@ -96,7 +110,7 @@ const char kStream[] = "audio/speech/pbp_eng_samples.sbs";
 bool    g_on = false;                 /* there is a team to choose */
 bool    g_have[kTeamCount] = { true, false, false };
 std::string g_dir[kTeamCount];        /* host path of USRDIR/commentary/<team> */
-int     g_choice = 0;                 /* the setting: a team, kRandom or kHome */
+int     g_choice = kDecade;           /* the setting: a team, kRandom or kDecade */
 int     g_team = 0;                   /* the team whose files are loaded */
 bool    g_picked = false;             /* a random team was picked at boot for the first match */
 bool    g_inner = false;              /* the game's own loader is running for us */
@@ -152,20 +166,94 @@ bool read_team(int team, std::vector<Bytes>& files)
     return true;
 }
 
-/* The logic comes with the rest of the by-era broadcast; until then the game's own team. */
-int team_for_home() { return 0; }
+/* ---- by decade ---------------------------------------------------------------------------- */
 
+struct Eras { std::map<unsigned, std::vector<int>> leagues, teams; } g_eras;   /* id -> teams to pick from */
+bool by_decade() { return !g_eras.leagues.empty() || !g_eras.teams.empty(); }
+
+std::string trim(const std::string& s)
+{
+    const size_t a = s.find_first_not_of(" \t\r\n"), b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+/* "emrick, cole". Empty = not a list of teams. */
+std::vector<int> parse_teams(std::string v)
+{
+    std::vector<int> out;
+    v += ',';
+    for (size_t at = 0, end; (end = v.find(',', at)) != std::string::npos; at = end + 1) {
+        const std::string name = trim(v.substr(at, end - at));
+        int t = 0;
+        while (t < kTeamCount && name != kTeams[t].name) t++;
+        if (t == kTeamCount) return {};
+        out.push_back(t);
+    }
+    return out;
+}
+
+void read_eras(const std::string& path)
+{
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return;
+    std::map<unsigned, std::vector<int>>* sec = nullptr;
+    char line[512];
+    bool first = true;
+    while (fgets(line, sizeof line, f)) {
+        std::string l = line;
+        if (first && l.compare(0, 3, "\xEF\xBB\xBF") == 0) l.erase(0, 3);
+        first = false;
+        l = lower(trim(l.substr(0, l.find_first_of(";#"))));
+        if (l.empty()) continue;
+        if (l[0] == '[') { sec = l == "[leagues]" ? &g_eras.leagues : l == "[teams]" ? &g_eras.teams : nullptr; continue; }
+        const size_t eq = l.find('=');
+        const std::string key = trim(l.substr(0, eq));
+        const std::vector<int> teams = eq == std::string::npos ? std::vector<int>() : parse_teams(l.substr(eq + 1));
+        char* end = nullptr;
+        const unsigned long id = strtoul(key.c_str(), &end, 10);
+        if (!sec || key.empty() || key[0] < '0' || key[0] > '9' || *end || id > 0xFFFFu || teams.empty())
+            printf("[commentary] commentary.ini: line skipped: %s\n", l.c_str());
+        else (*sec)[(unsigned)id] = teams;
+    }
+    fclose(f);
+    printf("[commentary] commentary.ini: %zu league(s), %zu team(s)\n", g_eras.leagues.size(), g_eras.teams.size());
+}
+
+/* The setting, with By Decade only where the mod has a commentary.ini. */
+int choice() { return g_choice == kDecade && !by_decade() ? 0 : g_choice; }
+
+/* One of the installed teams of a list; the game's own when there is none. */
+int one_of(const std::vector<int>& teams)
+{
+    static std::mt19937 rng{std::random_device{}()};
+    std::vector<int> have;
+    for (int t : teams) if (g_have[t]) have.push_back(t);
+    return have.empty() ? 0 : have[std::uniform_int_distribution<size_t>(0, have.size() - 1)(rng)];
+}
+
+bool guest_ptr(uint32_t a) { return a >= 0x10000u && a < 0xF0000000u; }
+
+/* A team for the home team's era, its own line first. */
+int team_for_home()
+{
+    const uint32_t match = rd32(0x0222FF14u);
+    const uint32_t home = guest_ptr(match) ? rd32(match + 0x7C) : 0;
+    if (!guest_ptr(home)) { printf("[commentary] by decade: no home team to read\n"); return 0; }
+    const unsigned team = rd32(home + 4) >> 16, league = rd32(home + 0x5A) >> 16;
+    const auto t = g_eras.teams.find(team);
+    const auto l = g_eras.leagues.find(league);
+    const int pick = t != g_eras.teams.end() ? one_of(t->second) : l != g_eras.leagues.end() ? one_of(l->second) : 0;
+    printf("[commentary] by decade: home team %u, league %u -> %s\n", team, league, kTeams[pick].name);
+    return pick;
+}
+
+/* The team for the match that loads now. */
 int pick()
 {
-    int t = g_choice;
-    if (g_choice == kHome) t = team_for_home();
-    else if (g_choice == kRandom) {
-        static std::mt19937 rng{std::random_device{}()};
-        std::vector<int> have;
-        for (int i = 0; i < kTeamCount; i++) if (g_have[i]) have.push_back(i);
-        t = have[std::uniform_int_distribution<size_t>(0, have.size() - 1)(rng)];
-    }
-    return t >= 0 && t < kTeamCount && g_have[t] ? t : 0;
+    const int c = choice();
+    if (c == kDecade) return team_for_home();
+    if (c == kRandom) return one_of({ 0, 1, 2 });
+    return g_have[c] ? c : 0;
 }
 
 /* The speech module's definition for a team. The stream pools are the whole game's: a second
@@ -229,10 +317,9 @@ bool descriptor()
     uint32_t at = kMenu + 0x200;
     const auto put = [&](const char* s) { const uint32_t a = at; memcpy(vm_base + a, s, strlen(s) + 1); at += 0x20; return a; };
     const uint32_t name = put("NHLC_TEAM"), keys = kMenu + 0x100;
-    for (int c = 0; c < kChoices; c++) {
-        /* By Home Team stays off the list until its logic exists; commentary_team.txt can ask for it. */
-        if (c < kTeamCount ? !g_have[c] : (c == kHome && g_choice != kHome)) continue;
-        wr32(keys + 4 * (uint32_t)g_options.size(), put(c < kTeamCount ? kTeams[c].key : c == kRandom ? "NHLC_RANDOM" : "NHLC_HOME"));
+    for (int c : { (int)kDecade, 0, 1, 2, (int)kRandom }) {
+        if (c < kTeamCount ? !g_have[c] : c == kDecade && !by_decade()) continue;
+        wr32(keys + 4 * (uint32_t)g_options.size(), put(c < kTeamCount ? kTeams[c].key : c == kRandom ? "NHLC_RANDOM" : "NHLC_DECADE"));
         g_options.push_back(c);
     }
     const uint32_t n = (uint32_t)g_options.size();
@@ -294,6 +381,7 @@ extern "C" int nhl_commentary_text(uint32_t out, const char* key, uint32_t size)
     const char* text = nullptr;
     for (const Text& t : kText) if (strcmp(key, t.key) == 0) text = t.text;
     for (const Team& t : kTeams) if (strcmp(key, t.key) == 0) text = t.text;
+    if (by_decade() && strcmp(key, "NHLC_TEAM_Desc") == 0) text = kDecadeDesc;
     if (!text) return 0;
     size_t n = strlen(text);
     if (n > size - 1) n = size - 1;
@@ -308,7 +396,7 @@ extern "C" int nhl_commentary_get(ppu_context* ctx)
 {
     if (!g_on || (uint32_t)ctx->gpr[5] != kRowId) return 0;
     uint32_t v = 0;
-    for (size_t i = 0; i < g_options.size(); i++) if (g_options[i] == g_choice) v = (uint32_t)i;
+    for (size_t i = 0; i < g_options.size(); i++) if (g_options[i] == choice()) v = (uint32_t)i;
     ctx->gpr[3] = v;
     return 1;
 }
@@ -382,7 +470,7 @@ extern "C" void nhl_commentary_match(ppu_context* ctx, uint32_t speech)
     const int want = g_picked ? g_team : pick();
     g_picked = false;
     if (want == g_team) {
-        printf("[commentary] match: %s (%s)\n", kTeams[g_team].name, kChoiceName[g_choice]);
+        printf("[commentary] match: %s (%s)\n", kTeams[g_team].name, kChoiceName[choice()]);
         fflush(stdout);
         return;
     }
@@ -411,7 +499,7 @@ extern "C" void nhl_commentary_match(ppu_context* ctx, uint32_t speech)
     call(ctx, func_00658898, speech);   /* the module's data */
     call(ctx, func_009CCAC4, call(ctx, func_009CB6C0));
     ctx->lr = lr;
-    printf("[commentary] match: %s -> %s (%s), module 0x%08X\n", kTeams[was].name, kTeams[g_team].name, kChoiceName[g_choice], rd32(speech + 8));
+    printf("[commentary] match: %s -> %s (%s), module 0x%08X\n", kTeams[was].name, kTeams[g_team].name, kChoiceName[choice()], rd32(speech + 8));
     fflush(stdout);
 }
 
@@ -436,6 +524,7 @@ extern "C" void nhl_commentary_boot(void)
         names += std::string(", ") + kTeams[t].name;
     }
     if (!g_on) return;
+    read_eras(std::string(host) + "/commentary.ini");
     if (FILE* f = fopen("commentary_team.txt", "r")) {
         char w[32] = "";
         if (fscanf(f, "%31s", w) == 1)
@@ -443,11 +532,11 @@ extern "C" void nhl_commentary_boot(void)
         fclose(f);
     }
     std::vector<Bytes> files;
-    g_team = pick();
+    g_team = choice() == kDecade ? 0 : pick();   /* no home team yet: the first match picks */
     if (!read_team(g_team, files)) { g_team = 0; files.assign(kFileCount, Bytes()); }
     for (int i = 0; i < kFileCount; i++) g_bytes[i].swap(files[(size_t)i]);
     g_picked = g_choice == kRandom;
     g_next = ps3_fs_guest_override;
     ps3_fs_guest_override = commentary_override;
-    printf("[commentary] teams: %s | Commentary Team = %s, starting with %s\n", names.c_str(), kChoiceName[g_choice], kTeams[g_team].name);
+    printf("[commentary] teams: %s | Commentary Team = %s, starting with %s\n", names.c_str(), kChoiceName[choice()], kTeams[g_team].name);
 }
