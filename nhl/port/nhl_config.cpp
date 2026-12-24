@@ -173,6 +173,7 @@ void nhl_config_load(const char* config)
             else if (k == "ice_bounce") set_default("NHL_ICE_BOUNCE", e.val);       /* #298: 0 = no ice light on players */
         } else if (e.sec == "game") {
             if (k == "skip_intro") set_default("NHL_SKIP_INTRO", e.val);            /* #297 */
+            else if (k == "broadcast_theme") set_default("NHL_BROADCAST_THEME", e.val);   /* #377: auto, off or a theme */
             else if (k == "jersey_cap") set_default("NHL_JERSEY_CAP", e.val);       /* #328 */
             else if (k == "team32") set_default("NHL_TEAM32", e.val);               /* #329 */
             else if (k == "team32_season") set_default("NHL_T32_SEASON", e.val);    /* #330 */

@@ -244,6 +244,7 @@ struct App {
     bool frame_skip = false;  // [video] frame_skip = 1 (#342 -> GCM_FLIP_ON_TICK, #340)
     bool ice_bounce = true;   // [video] ice_bounce = 0 turns it off (#298)
     bool skip_intro = false;  // [game] skip_intro = 1 (#297)
+    bool broadcast = true;    // [game] broadcast_theme != off (#377, default auto)
     bool jersey_cap = true;   // [game] jersey_cap = 1 (#328, default on)
     bool team32 = false;      // [game] team32 = 0 (#329, Puck Peak's 32 teams, default off)
     int team32_season = 5;    // [game] team32_season = 2021 + this (#330, default 2026 = 2026-27)
@@ -368,6 +369,7 @@ struct App {
         frame_skip = ini.get("video", "frame_skip", "0") == "1";
         ice_bounce = ini.get("video", "ice_bounce", "1") != "0";
         skip_intro = ini.get("game", "skip_intro", "0") == "1";
+        broadcast = ini.get("game", "broadcast_theme", "auto") != "off";
         jersey_cap = ini.get("game", "jersey_cap", "1") != "0";
         team32 = ini.get("game", "team32", "0") == "1";
         team32_season = std::clamp(atoi(ini.get("game", "team32_season", "2026").c_str()) - 2021, 0, 5);
@@ -413,6 +415,9 @@ struct App {
         ini.set("video", "frame_skip", frame_skip ? "1" : "0");
         ini.set("video", "ice_bounce", ice_bounce ? "1" : "0");
         ini.set("game", "skip_intro", skip_intro ? "1" : "0");
+        // #377: a theme name typed in the ini (one theme for every match) stays while the switch is on.
+        if (!broadcast) ini.set("game", "broadcast_theme", "off");
+        else if (ini.get("game", "broadcast_theme", "off") == "off") ini.set("game", "broadcast_theme", "auto");
         ini.set("game", "jersey_cap", jersey_cap ? "1" : "0");
         ini.set("game", "team32", team32 ? "1" : "0");
         ini.set("game", "team32_season", std::to_string(2021 + team32_season));
@@ -992,6 +997,10 @@ void draw_patch(App& app, float cw)
     changed |= ui::toggle_row("Skip the intro", &app.skip_intro,
                               "Goes straight to the main menu: no intro video, legal screen, Press Start or autosave "
                               "notice (autosave stays on). From Puck Peak's RPCS3 patch. Applies when you press PLAY.", cw);
+    changed |= ui::toggle_row("Broadcast themes", &app.broadcast,
+                              "Lets a mod change the scorebug by the home team's league (its USRDIR/broadcast folder). "
+                              "Does nothing without such a mod. For one theme in every match, set broadcast_theme = "
+                              "<theme> under [game] in nhl_settings.ini. Applies when you press PLAY.", cw);
 
     ui::section("TEAMS AND ROSTERS");
     changed |= ui::toggle_row("More jersey slots", &app.jersey_cap,
