@@ -19,12 +19,17 @@ team.
 
 [teams]              ; optional: a team id wins over its league
 252 = 1980s
+
+[scorebug]           ; optional: this theme's scorebug shows shots on goal
+1980s = shots
 ```
 
 - A theme can replace any file of `fe/ion/game/overlays/`: `overlay_0.big` is the scorebug,
   `overlay_34.big` the message box beside the clock. Files a theme doesn't have load as usual (from
   another mod, or the game).
 - A league that isn't listed gets the normal scorebug.
+- With `shots`, the theme's `overlay_0.big` gets each score as `goals|shots` (`2|14`) and must split it.
+  Every other scorebug gets the plain score.
 - `[game] broadcast_theme` in `nhl_settings.ini`: `auto` (default, by league), `off`, or a theme's
   name to use it in every match. The launcher's GAME PATCH page has the on / off switch.
 - After you edit a file in the mod folder, press PLAY in the launcher: the game reads the staged copy.

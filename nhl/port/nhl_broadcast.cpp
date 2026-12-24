@@ -17,15 +17,24 @@
  * The home team, as the game reads it itself (0x003626C0): match object [0x0222FF14], home team
  * record [+0x7C], in it u16 +4 = team id and u16 +0x5A = league (func_00217928 fills attribute 0x2B).
  *
+ * Shots on goal (#388): the game sends its scorebug names, scores and the clock, but no shots. For a theme
+ * whose broadcast.ini says so, nhl_broadcast_scores() adds them to the two score texts: "2" becomes
+ * "2|14". The theme's overlay_0 splits the text; every other scorebug keeps getting the plain score.
+ *
+ *   [scorebug]
+ *   2010s = shots
+ *
  * Setting: [game] broadcast_theme / NHL_BROADCAST_THEME = auto (default: by league), off, or a
  * theme's name (that theme in every match).
  */
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <map>
+#include <set>
 #include <string>
 
 extern "C" uint8_t* vm_base;
@@ -42,6 +51,8 @@ std::string g_root;                                       /* host path of USRDIR
 std::string g_forced;                                     /* one theme for every match, or empty */
 std::map<unsigned, std::string> g_leagues, g_teams;       /* id -> theme, lower case */
 std::map<std::string, std::map<std::string, std::string>> g_files;   /* theme -> guest-relative path -> host path */
+std::set<std::string> g_shots;                             /* themes whose scorebug takes "goals|shots" */
+std::atomic<bool> g_send_shots{false};                    /* the scorebug loaded last is one of them */
 int (*g_next)(const char*, char*, size_t) = nullptr;      /* the override that was there before */
 
 std::string lower(std::string s)
@@ -87,6 +98,7 @@ void read_map(const fs::path& file)
         if (l[0] == '[') { sec = lower(trim(l.substr(1, l.find(']') - 1))); continue; }
         const size_t eq = l.find('=');
         const std::string key = trim(l.substr(0, eq)), val = eq == std::string::npos ? "" : lower(trim(l.substr(eq + 1)));
+        if (sec == "scorebug" && !key.empty() && val == "shots") { g_shots.insert(lower(key)); continue; }
         char* end = nullptr;
         const unsigned long id = strtoul(key.c_str(), &end, 10);
         const bool league = sec == "leagues", team = sec == "teams";
@@ -132,6 +144,7 @@ int broadcast_override(const char* guest, char* out, size_t cap)
             const auto f = files->second.find(rel);
             if (f != files->second.end()) host = &f->second;
         }
+        if (rel == "fe/ion/game/overlays/overlay_0.big") g_send_shots = host && g_shots.count(theme);
         /* The scorebug's line is always logged (once per load: the hdd1 try comes first): it shows
          * what each match picked, and whether a second match reads the file again. */
         if (host || (rel == "fe/ion/game/overlays/overlay_0.big" && strncmp(guest, "/dev_hdd1/", 10) == 0)) {
@@ -146,6 +159,24 @@ int broadcast_override(const char* guest, char* out, size_t cap)
 }
 
 }  // namespace
+
+/* [NHL-SCOREBUG] in func_001716C0, right after it printed the two scores (loc_00171B88): home text at
+ * `data` + 0x76, away text at + 0xB6, 64 bytes each. The game sends them to the overlay whenever they differ
+ * from what it sent last. Shots on goal: match object, team stats [+0x90] home / [+0x94] away, u16 +0x1E. */
+extern "C" void nhl_broadcast_scores(uint32_t data)
+{
+    if (!g_send_shots) return;
+    const uint32_t match = be32(kMatchObj);
+    if (!guest_ptr(match)) return;
+    for (int side = 0; side < 2; side++) {
+        const uint32_t stats = be32(match + 0x90 + 4 * side);
+        if (!guest_ptr(stats)) continue;
+        char* text = (char*)vm_base + data + (side ? 0xB6 : 0x76);
+        const size_t n = strnlen(text, 64);
+        if (n == 0 || n > 16 || memchr(text, '|', n)) continue;
+        snprintf(text + n, 64 - n, "|%u", be16(stats + 0x1E));
+    }
+}
 
 /* Boot, after everything else that sets ps3_fs_guest_override. */
 extern "C" void nhl_broadcast_boot(void)
