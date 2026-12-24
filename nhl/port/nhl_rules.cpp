@@ -28,6 +28,12 @@
  * list keeps the game's own answer (no two-line pass, trapezoid by rink). Without the file nothing
  * changes. The three readers of rule 5 go through nhl_two_line_rule, because to the game any value
  * but 0 is on.
+ *
+ * [#386] The same file sets offside and icing: "offside off|on|delayed", "icing off|on|no_touch|hybrid".
+ * By Decade takes the value of the NHL default, which every profile and Season already holds: offside 2
+ * (Delayed) and icing 3 (Hybrid). The fixed choices move to new values, 3 = Delayed and 4 = Hybrid.
+ * All reads of rules 3 and 4 in a match go through nhl_offside_rule / nhl_icing_rule, which turn the
+ * new values back into the game's.
  * Home team: match object [0x0222FF14], record [+0x7C], u16 +4 = team id, u16 +0x5A = league
  * (func_003626C0, as nhl_broadcast.cpp). */
 #include <cstdint>
@@ -46,12 +52,12 @@ namespace {
 
 const uint32_t kDesc = 0x01A99808u, kPages = 0x023143B4u;
 const uint32_t kModes = 47, kPageBytes = kModes * 8, kRulesPage = 2;
-const uint32_t kIcing = 12, kTwoLine = 13, kTrapezoid = 97, kOnlineOnly = 206;
+const uint32_t kOffsides = 11, kIcing = 12, kTwoLine = 13, kTrapezoid = 97, kOnlineOnly = 206;
 const uint32_t kRuleTrapezoid = 11;
 const uint32_t kMaxRows = 30;   /* the longest stock Rules list has 19 */
 
 /* Guest memory of our own, after the #332 / #335 tables. */
-const uint32_t kOwn = 0x00141800u;       /* + 0 name key, + 0x20 key of option 0, + 0x40 option keys */
+const uint32_t kOwn = 0x00141800u;       /* + 0 name key, + 0x20 key of option 0, + 0x40 / 0x50 / 0x60 option keys */
 const uint32_t kOwnLists = 0x00141900u;  /* kModes lists of kMaxRows + 2 words */
 
 const char kTrapKey[] = "NHLP_TRAPEZOID", kByRinkKey[] = "NHLP_BY_RINK", kByDecadeKey[] = "NHLP_BY_DECADE";
@@ -71,11 +77,15 @@ const Text kDecadeText[] = {
     { "NHLP_TRAPEZOID_Desc", "Penalize goalies who play the puck behind the goal line outside the trapezoid. By Decade: the rule of the home team's era." },
 };
 
+const Text kOffsideText = { "Offsides_Desc", "Stop play when an attacker enters the zone before the puck. Delayed: play goes on if the attackers leave the zone. By Decade: the rule of the home team's era." };
+const Text kIcingText = { "Icing_Desc", "Stop play when the puck is shot from behind the center red line past the other team's goal line. By Decade: the rule of the home team's era." };
+
 uint32_t rd32(uint32_t a) { const uint8_t* p = vm_base + a; return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 void wr32(uint32_t a, uint32_t v) { uint8_t* p = vm_base + a; p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
 bool str_is(uint32_t a, const char* s) { return a && strcmp((const char*)vm_base + a, s) == 0; }
 
-struct Era { int two_line = -1, trapezoid = -1; };   /* 0 off, 1 on, -1 not given */
+/* 0 off, 1 on, offside 2 delayed, icing 2 no-touch / 3 hybrid; -1 not given */
+struct Era { int two_line = -1, trapezoid = -1, offside = -1, icing = -1; };
 struct Eras { std::map<unsigned, Era> leagues, teams; };
 
 std::string trim(const std::string& s)
@@ -84,7 +94,7 @@ std::string trim(const std::string& s)
     return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
 }
 
-/* "two_line on, trapezoid off", either part optional. */
+/* "two_line on, trapezoid off, offside delayed, icing hybrid", each part optional. */
 bool parse_era(std::string v, Era& e)
 {
     v += ',';
@@ -93,12 +103,15 @@ bool parse_era(std::string v, Era& e)
         if (part.empty()) continue;
         const size_t sp = part.find_first_of(" \t");
         const std::string name = part.substr(0, sp), val = sp == std::string::npos ? "" : trim(part.substr(sp));
-        if (val != "on" && val != "off") return false;
-        if (name == "two_line") e.two_line = val == "on";
-        else if (name == "trapezoid") e.trapezoid = val == "on";
+        const int v2 = val == "off" ? 0 : val == "on" ? 1 : -1;
+        if (name == "two_line") e.two_line = v2;
+        else if (name == "trapezoid") e.trapezoid = v2;
+        else if (name == "offside") e.offside = val == "delayed" ? 2 : v2;
+        else if (name == "icing") e.icing = val == "no_touch" ? 2 : val == "hybrid" ? 3 : v2;
         else return false;
+        if (v2 < 0 && !(name == "offside" && e.offside == 2) && !(name == "icing" && e.icing >= 2)) return false;
     }
-    return e.two_line >= 0 || e.trapezoid >= 0;
+    return e.two_line >= 0 || e.trapezoid >= 0 || e.offside >= 0 || e.icing >= 0;
 }
 
 Eras read_eras()
@@ -139,6 +152,12 @@ const Eras& eras()
     static const Eras e = read_eras();
     return e;
 }
+bool gives(int Era::*rule)
+{
+    for (const auto* m : { &eras().leagues, &eras().teams })
+        for (const auto& e : *m) if (e.second.*rule >= 0) return true;
+    return false;
+}
 bool by_decade() { return !eras().leagues.empty() || !eras().teams.empty(); }
 
 bool guest_ptr(uint32_t a) { return a >= 0x10000u && a < 0xF0000000u; }
@@ -156,10 +175,22 @@ Era home_era()
     if (l != eras().leagues.end()) e = l->second;
     const auto t = eras().teams.find(team);
     if (t != eras().teams.end()) {
-        if (t->second.two_line >= 0) e.two_line = t->second.two_line;
-        if (t->second.trapezoid >= 0) e.trapezoid = t->second.trapezoid;
+        for (int Era::*rule : { &Era::two_line, &Era::trapezoid, &Era::offside, &Era::icing })
+            if (t->second.*rule >= 0) e.*rule = t->second.*rule;
     }
     return e;
+}
+
+/* A stock row whose option `at` becomes By Decade; that option's own name moves to a new last value. */
+void decade_row(uint32_t row, uint32_t at, uint32_t count, uint32_t list)
+{
+    const uint32_t d = kDesc + row * 0x20, keys = rd32(d + 0x1C);
+    if (rd32(d + 0x18) != count) return;
+    for (uint32_t i = 0; i < count; i++) wr32(list + i * 4, i == at ? ppu_hle_inject_base + kOwn + 0x20 : rd32(keys + i * 4));
+    wr32(list + count * 4, rd32(keys + at * 4));
+    wr32(d + 0x10, count);
+    wr32(d + 0x18, count + 1);
+    wr32(d + 0x1C, list);
 }
 
 /* Descriptor 97 becomes the Trapezoid row. False when the table is not the 1.01 game's. */
@@ -184,6 +215,8 @@ bool descriptor()
         wr32(two + 0x18, 3);
         wr32(two + 0x1C, opts);
     }
+    if (gives(&Era::offside)) decade_row(kOffsides, 2, 3, own + 0x50);
+    if (gives(&Era::icing)) decade_row(kIcing, 3, 4, own + 0x60);
     nhl_loc_teams = 1;
     return true;
 }
@@ -247,10 +280,13 @@ extern "C" void nhl_rules_rows(uint32_t page)
 /* The rows' text (nhl_loc_team_text, the port's side of the text lookup func_000D9EEC). 1 = answered. */
 extern "C" int nhl_rules_text(uint32_t out, const char* key, uint32_t size)
 {
-    if (!size || (strncmp(key, "TWOLINES", 8) != 0 && strncmp(key, "NHLP_", 5) != 0)) return 0;
+    if (!size || (strncmp(key, "TWOLINES", 8) != 0 && strncmp(key, "NHLP_", 5) != 0 &&
+                  strcmp(key, kOffsideText.key) != 0 && strcmp(key, kIcingText.key) != 0)) return 0;
     const char* text = nullptr;
     for (const Text& t : kText) if (strcmp(key, t.key) == 0) text = t.text;
     if (by_decade()) for (const Text& t : kDecadeText) if (strcmp(key, t.key) == 0) text = t.text;
+    if (strcmp(key, kOffsideText.key) == 0 && gives(&Era::offside)) text = kOffsideText.text;
+    if (strcmp(key, kIcingText.key) == 0 && gives(&Era::icing)) text = kIcingText.text;
     if (!text) return 0;
     size_t n = strlen(text);
     if (n > size - 1) n = size - 1;
@@ -278,4 +314,20 @@ extern "C" uint32_t nhl_two_line_rule(uint32_t choice)
 {
     if (choice == 1) return 1;
     return choice == 0 && home_era().two_line == 1;
+}
+
+/* Hooks [NHL-OFFSIDE] and [NHL-ICING], after every read of rules 3 and 4 in a match: the choice -> the
+ * game's own value (offside 0 off, 1 on, 2 delayed; icing 0 off, 1 on, 2 no-touch, 3 hybrid). */
+extern "C" uint32_t nhl_offside_rule(uint32_t choice)
+{
+    if (choice != 2) return choice == 3 ? 2 : choice;
+    const int e = home_era().offside;
+    return e >= 0 ? (uint32_t)e : 2;
+}
+
+extern "C" uint32_t nhl_icing_rule(uint32_t choice)
+{
+    if (choice != 3) return choice == 4 ? 3 : choice;
+    const int e = home_era().icing;
+    return e >= 0 ? (uint32_t)e : 3;
 }

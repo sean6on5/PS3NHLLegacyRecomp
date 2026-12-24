@@ -47,8 +47,9 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
 - **Two Line Pass and Trapezoid** on the game's own Rules page (Play Now, Season and the other
   offline modes). Two Line Pass is EA's old rule, still in the game but left off the menu.
   Trapezoid can follow the rink as before (By Rink) or be forced on or off.
-- **Rules by decade**: a mod whose leagues are decades can ship `USRDIR/rules/rules.ini` with the two
-  rules per home league (or home team). Both rows then offer By Decade / On / Off.
+- **Rules by decade**: a mod whose leagues are decades can ship `USRDIR/rules/rules.ini` with the
+  two-line pass, trapezoid, offside and icing rules per home league (or home team). Those rows then
+  offer By Decade next to the fixed choices.
 - **PlayStation controllers** (v1.0.2): the PS5 DualSense and PS4 DualShock 4 work
   natively, without Steam Input or DS4Windows. A small raw-HID reader in `cellPad.c`
   handles USB and Bluetooth, rumble and the player-colour light bar, merged with
