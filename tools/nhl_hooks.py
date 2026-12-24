@@ -24,6 +24,15 @@ Hooks:
   NOCROWD     func_0156905C / func_0145AD30 entry: NHL_NO_CROWD switch (LOCAL_PATCHES #294).
   SAVEBACK    func_00FBBF18 entry: back out of the save list without the failed-load dialog
               (LOCAL_PATCHES #296).
+  RULEROWS    func_00197698 entry -> nhl_rules_rows (nhl_rules.cpp): Two Line Pass and Trapezoid on
+              the Rules page (LOCAL_PATCHES #380).
+  RULEDEFAULT func_0018C284 entry: default of the rule that holds the Trapezoid choice (#380).
+  TRAPEZOID   func_0139BDEC entry -> nhl_trapezoid_rule (nhl_rules.cpp): that choice in a game (#380).
+  TWOLINE     func_01398F28 / func_019DAE5C / func_0118B968: the two-line pass choice, on / off / by the
+              home team's decade -> nhl_two_line_rule (nhl_rules.cpp, LOCAL_PATCHES #385).
+  OFFSIDE     func_006D9914 / 0118B968 / 01258230 / 013980C8, ICING func_006D5060 / 011A8848 / 011A8CF8 /
+              013976C8 / 0139A8B8 / 013FDBB8: the offside and icing choices, fixed or by the home team's
+              decade -> nhl_offside_rule, nhl_icing_rule (nhl_rules.cpp, LOCAL_PATCHES #386).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -125,6 +134,172 @@ HOOKS = [
         ],
     },
     {
+        "name": "RULEROWS",
+        "marker": "[NHL-RULEROWS]",
+        "func": "void func_00197698(ppu_context* ctx) {",
+        "before_func": 'extern "C" void nhl_rules_rows(uint32_t page);   /* [NHL-RULEROWS] */',
+        "edits": [
+            ("void func_00197698(ppu_context* ctx) {",
+             "        nhl_rules_rows((uint32_t)ctx->gpr[5]);   /* [NHL-RULEROWS] hand-added: Two Line Pass and Trapezoid on the Rules page, LOCAL_PATCHES #380 */"),
+        ],
+    },
+    {
+        "name": "RULEDEFAULT",
+        "marker": "[NHL-RULEDEFAULT]",
+        "func": "void func_0018C284(ppu_context* ctx) {",
+        "before_func": None,
+        "edits": [
+            ("void func_0018C284(ppu_context* ctx) {",
+             "        vm_write8(ctx->gpr[3] + 0x3D, 0);   /* [NHL-RULEDEFAULT] hand-added: default of rule 11 (Trapezoid: by rink), the one rule ruledefaults has no column for, LOCAL_PATCHES #380 */"),
+        ],
+    },
+    {
+        "name": "TRAPEZOID",
+        "marker": "[NHL-TRAPEZOID]",
+        "func": "void func_0139BDEC(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_trapezoid_rule(void);   /* [NHL-TRAPEZOID] */',
+        "edits": [
+            ("void func_0139BDEC(ppu_context* ctx) {",
+             "        { const int _nhl_trap = nhl_trapezoid_rule(); if (_nhl_trap >= 0) { ctx->gpr[3] = (uint64_t)_nhl_trap; return; } }   /* [NHL-TRAPEZOID] hand-added: the Rules page's choice, LOCAL_PATCHES #380 */"),
+        ],
+    },
+    {
+        "name": "TWOLINE-CALL",
+        "marker": "[NHL-TWOLINE]",
+        "func": "void func_01398F28(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_two_line_rule(uint32_t choice);   /* [NHL-TWOLINE] */',
+        "edits": [
+            ("ctx->gpr[6] = vm_read32(ctx->gpr[3] + 0x14);",
+             "        ctx->gpr[6] = nhl_two_line_rule((uint32_t)ctx->gpr[6]);   /* [NHL-TWOLINE] hand-added: the offside call, on / off / by the home team's decade, LOCAL_PATCHES #385 */"),
+        ],
+    },
+    {
+        "name": "TWOLINE-AI",
+        "marker": "[NHL-TWOLINE]",
+        "func": "void func_019DAE5C(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_two_line_rule(uint32_t choice);   /* [NHL-TWOLINE] */',
+        "edits": [
+            ("ctx->gpr[4] = vm_read32(ctx->gpr[4] + 0x14);",
+             "        ctx->gpr[4] = nhl_two_line_rule((uint32_t)ctx->gpr[4]);   /* [NHL-TWOLINE] hand-added: the AI's TwoLineRuleIsOn, on / off / by the home team's decade, LOCAL_PATCHES #385 */"),
+        ],
+    },
+    {
+        "name": "TWOLINE-PASS",
+        "marker": "[NHL-TWOLINE]",
+        "func": "void func_0118B968(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_two_line_rule(uint32_t choice);   /* [NHL-TWOLINE] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[29] + 0x14);",
+             "        ctx->gpr[3] = nhl_two_line_rule((uint32_t)ctx->gpr[3]);   /* [NHL-TWOLINE] hand-added: the AI's pass choice, on / off / by the home team's decade, LOCAL_PATCHES #385 */"),
+        ],
+    },
+    {
+        "name": "OFFSIDE-AUDIO",
+        "marker": "[NHL-OFFSIDE]",
+        "func": "void func_006D9914(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_offside_rule(uint32_t choice);   /* [NHL-OFFSIDE] */',
+        "edits": [
+            ("ctx->gpr[4] = vm_read32(ctx->gpr[4] + 0xC);",
+             "        ctx->gpr[4] = nhl_offside_rule((uint32_t)ctx->gpr[4]);   /* [NHL-OFFSIDE] hand-added: an audio event, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "OFFSIDE-PASS",
+        "marker": "[NHL-OFFSIDE]",
+        "func": "void func_0118B968(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_offside_rule(uint32_t choice);   /* [NHL-OFFSIDE] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[29] + 0xC);",
+             "        ctx->gpr[3] = nhl_offside_rule((uint32_t)ctx->gpr[3]);   /* [NHL-OFFSIDE] hand-added: the AI's pass choice, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "OFFSIDE-LINE",
+        "marker": "[NHL-OFFSIDE]",
+        "func": "void func_01258230(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_offside_rule(uint32_t choice);   /* [NHL-OFFSIDE] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[3] + 0xC);",
+             "        ctx->gpr[3] = nhl_offside_rule((uint32_t)ctx->gpr[3]);   /* [NHL-OFFSIDE] hand-added: delayed-offside skating, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "OFFSIDE-CALL",
+        "marker": "[NHL-OFFSIDE]",
+        "func": "void func_013980C8(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_offside_rule(uint32_t choice);   /* [NHL-OFFSIDE] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[3] + 0xC);",
+             "        ctx->gpr[3] = nhl_offside_rule((uint32_t)ctx->gpr[3]);   /* [NHL-OFFSIDE] hand-added: the call, by the home team's decade, LOCAL_PATCHES #386 */"),
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[3] + 0xC);",
+             "        ctx->gpr[3] = nhl_offside_rule((uint32_t)ctx->gpr[3]);   /* [NHL-OFFSIDE] hand-added: the call, by the home team's decade, LOCAL_PATCHES #386 */", 1),
+        ],
+    },
+    {
+        "name": "ICING-AUDIO",
+        "marker": "[NHL-ICING]",
+        "func": "void func_006D5060(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_icing_rule(uint32_t choice);   /* [NHL-ICING] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[3] + 0x10);",
+             "        ctx->gpr[3] = nhl_icing_rule((uint32_t)ctx->gpr[3]);   /* [NHL-ICING] hand-added: an audio event, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "ICING-AI1",
+        "marker": "[NHL-ICING]",
+        "func": "void func_011A8848(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_icing_rule(uint32_t choice);   /* [NHL-ICING] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[3] + 0x10);",
+             "        ctx->gpr[3] = nhl_icing_rule((uint32_t)ctx->gpr[3]);   /* [NHL-ICING] hand-added: AI, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "ICING-AI2",
+        "marker": "[NHL-ICING]",
+        "func": "void func_011A8CF8(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_icing_rule(uint32_t choice);   /* [NHL-ICING] */',
+        "edits": [
+            ("ctx->gpr[4] = vm_read32(ctx->gpr[4] + 0x10);",
+             "        ctx->gpr[4] = nhl_icing_rule((uint32_t)ctx->gpr[4]);   /* [NHL-ICING] hand-added: AI, by the home team's decade, LOCAL_PATCHES #386 */"),
+            ("ctx->gpr[31] = vm_read32(ctx->gpr[3] + 0x10);",
+             "        ctx->gpr[31] = nhl_icing_rule((uint32_t)ctx->gpr[31]);   /* [NHL-ICING] hand-added: AI, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "ICING-CALL",
+        "marker": "[NHL-ICING]",
+        "func": "void func_013976C8(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_icing_rule(uint32_t choice);   /* [NHL-ICING] */',
+        "edits": [
+            ("ctx->gpr[6] = vm_read32(ctx->gpr[6] + 0x10);",
+             "        ctx->gpr[6] = nhl_icing_rule((uint32_t)ctx->gpr[6]);   /* [NHL-ICING] hand-added: the call, by the home team's decade, LOCAL_PATCHES #386 */"),
+            ("ctx->gpr[3] = vm_read32(ctx->gpr[3] + 0x10);",
+             "        ctx->gpr[3] = nhl_icing_rule((uint32_t)ctx->gpr[3]);   /* [NHL-ICING] hand-added: the call, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "ICING-STATE",
+        "marker": "[NHL-ICING]",
+        "func": "void func_0139A8B8(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_icing_rule(uint32_t choice);   /* [NHL-ICING] */',
+        "edits": [
+            ("ctx->gpr[4] = vm_read32(ctx->gpr[4] + 0x10);",
+             "        ctx->gpr[4] = nhl_icing_rule((uint32_t)ctx->gpr[4]);   /* [NHL-ICING] hand-added: icing pending, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "ICING-FACEOFF",
+        "marker": "[NHL-ICING]",
+        "func": "void func_013FDBB8(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_icing_rule(uint32_t choice);   /* [NHL-ICING] */',
+        "edits": [
+            ("ctx->gpr[4] = vm_read32(ctx->gpr[3] + 0x10);",
+             "        ctx->gpr[4] = nhl_icing_rule((uint32_t)ctx->gpr[4]);   /* [NHL-ICING] hand-added: after the whistle, by the home team's decade, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
         "name": "SKIPINTRO",
         "marker": "[NHL-SKIPINTRO]",
         "func": "void func_00FB4804(ppu_context* ctx) {",
@@ -163,8 +338,10 @@ def apply_hook(hook, check_only):
         return False
     # Edits are applied bottom-up so earlier indices stay valid.
     targets = []
-    for anchor, insert in hook["edits"]:
-        idx = next((i for i in range(start, end) if lines[i].strip() == anchor.strip()), None)
+    for anchor, insert, *nth in hook["edits"]:   # nth: which match of the anchor, 0 = the first
+        found = [i for i in range(start, end) if lines[i].strip() == anchor.strip()]
+        nth = nth[0] if nth else 0
+        idx = found[nth] if nth < len(found) else None
         if idx is None:
             print(f"  {hook['name']}: anchor '{anchor}' not found in {name}; nothing changed")
             return False

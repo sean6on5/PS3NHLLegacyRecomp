@@ -197,6 +197,7 @@ add_executable(${PROJECT_NAME}
     nhl_t32.cpp     # NHL: 32 teams (Puck Peak's patch): boot words + fitted league files (#329)
     nhl_t32_funcs.cpp  # NHL: the 32-team copies of the functions it changes (generated, #329)
     nhl_t32_roster.cpp # NHL: the season switch: rosters made 32-team for a season as they load (#330)
+    nhl_rules.cpp      # NHL: Two Line Pass and Trapezoid on the Rules page (#380)
     nhl_groups.cpp     # NHL: Season groups (conferences / divisions) for pack leagues (#335)
     nhl_teamcaps.cpp   # NHL: team caps, the PS3 mod's EBOOT team-count patches as settings (#375)
     nhl_edge.c      # NHL: Edge Geometry job recon (#268)
