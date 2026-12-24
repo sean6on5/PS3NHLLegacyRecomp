@@ -11,6 +11,8 @@
               your mod's own, artassets/playermenubackgrounds/<team>_0.big
   --shade     darken the left side for the menu text, 0 to 1 (default 0: the pictures are used as they are)
   --hold      seconds each picture stays (default 10)
+  --video     a test: this .vp6 plays silently, in a loop, on the right of the menu over the backdrop, instead of the
+              pictures (--images is not needed then)
   --bar       low (default): the bar at the bottom of every screen sits lower, so its honeycomb layer is off the
               screen. game: where the game has it
   --name      the mod's name (default "Main Menu Stars")
@@ -42,6 +44,8 @@ STARS = "artAssets/mainMenuStars/"
 TICKER = "fe/ion/external/ion_sports07/components/stdticker.big"
 BAR_Y = 604 + 720 - (603 + 73)
 W, H = 1280, 720
+CLIP = "fe/movies/ntsc/menuclip.vp6"
+CLIP_BOX = 450, 100, 800                                         # on screen: left, top, width
 # The game shows the background at 92% (measured in game: a 1280x720 picture left a border), so about 1391x783 of it
 # is on screen. The pictures are drawn at this size, centred, with 2% to spare.
 FIT = 1.11
@@ -167,7 +171,7 @@ def walk(code):
             yield from walk(i.body)
 
 
-def patch_background(entries, geometry, backdrop, count, hold):
+def patch_background(entries, geometry, backdrop, count, hold, clip=None):
     e = dict(entries)
     apt = Apt(e["0"], e["1"])
     # the class: the script that names _UpdateFavouriteTeamTreatment
@@ -248,7 +252,19 @@ def patch_background(entries, geometry, backdrop, count, hold):
         + animate("_alpha", 100, 40, "linear", "_StarHold"),
         "_StarHold": animate("_alpha", 0, 30, "linear", "_StarLoad", frames),
     }
-    added = c.set(c.reg(2), "mStarIndex", c.num(0)) + c.set(c.reg(2), "mStarBusy", c.op("PushFalse"))
+    if clip:
+        bodies = video_methods(c, this, glob, *clip)
+        stop = c.get(this, "mcMenuBlob") + c.const("onEnterFrame") + c.op("Delete") + c.op("Pop") \
+            + c.call(this, "_VideoStop", pop=True)
+        found = [i for l, i in walk(code) if i.op == 0x8E and l[l.index(i) - 1].op in (0xA2, 0xA3)
+                 and l[l.index(i) - 1].args[0] < len(names) and names[l[l.index(i) - 1].args[0]] == "Shutdown"]
+        if len(found) != 1 or not found[0].args[2] & 1:                # r1 = this
+            raise SystemExit("%s: Shutdown is not laid out as expected" % BACKGROUND)
+        found[0].body[:0] = stop
+        flags = c.set(c.reg(2), "mVideoOn", c.op("PushFalse"))
+    else:
+        flags = []
+    added = flags + c.set(c.reg(2), "mStarIndex", c.num(0)) + c.set(c.reg(2), "mStarBusy", c.op("PushFalse"))
     for name, body in bodies.items():
         added = added + c.method(header, name, body)
     lst[n - 2:n - 2] = added
@@ -295,6 +311,53 @@ def patch_background(entries, geometry, backdrop, count, hold):
         e[str(t + 1)] = dds(backdrop, 1024, 512) if i == 0 else dds_clear()
     e["0"], e["1"] = bytes(apt.d), apt.const_bytes()
     return [(name, e[name]) for name, _ in entries]
+
+
+def video_methods(c, this, glob, w, h):
+    """A looping clip on the menu's own TV (mcTvComponent), which holds the game's movie player (MoviePlayer)."""
+    tv = c.get(this, "mcTvComponent")
+    holder = c.get(tv, "mcVideoContentPlaceHolder")
+    player = c.get(holder, "mcMenuClip", "mcMoviePlayer")
+    other, same, off, made, idle = Label(), Label(), Label(), Label(), Label()
+    left, top, width = CLIP_BOX
+    show = 0.92                                                    # the background's size on screen, about its middle
+    scale = width / show / w
+    # the player sits at (21 + 2, 14 + 3) inside the TV; the background sits at x = 10
+    x = (left - W / 2) / show + W / 2 - 10 - 23 * scale
+    y = (top - H / 2) / show + H / 2 - 17 * scale
+    place = {"_x": round(x), "_y": round(y), "_z": 0, "_xscale": round(100 * scale), "_yscale": round(100 * scale)}
+    return {
+        "_StarStart": sum((c.set(c.get(this, m), "_visible", c.op("PushFalse")) for m in STUDIO), [])
+        + c.set(c.get(this, "mcMenuBlob"), "onEnterFrame", c.call(
+            c.get(c.var("cafe"), "utility", "Delegate"), "Create", this, c.get(this, "_VideoTick"))),
+        # every frame: plays only while the menu is up and its background is the one in front
+        "_VideoTick": this + c.const("mVideoWant")
+        + c.get(glob, "EA_ZONE", "gMainMenu", "mIsShowing") + c.op("PushTrue") + c.op("Equals2")
+        + c.op("Dup") + c.op("Not") + [Ins(0x9D, [0], target=other)] + c.op("Pop")
+        + c.call(c.get(glob, "gMTM"), "GetCurrentFace") + c.get(glob, "BACKGROUND", "MENU_FACE") + c.op("Equals2")
+        + [other] + c.op("SetMember")
+        + c.get(this, "mVideoWant") + c.get(this, "mVideoOn") + c.op("Equals2") + [Ins(0x9D, [0], target=same)]
+        + c.get(this, "mVideoWant") + c.op("Not") + [Ins(0x9D, [0], target=off)]
+        + c.call(this, "_VideoPlay", pop=True) + [Ins(0x99, [0], target=same)]
+        + [off] + c.call(this, "_VideoStop", pop=True)
+        + [same] + c.set(tv, "_visible", c.get(this, "mVideoOn"))
+        # the TV's own content (the next game's logos) fades itself in and out: keep it out of the way
+        + c.set(holder, "_alpha", c.num(100))
+        + sum((c.set(part, "_visible", c.op("PushFalse")) for part in (
+            c.get(holder, "mcInstance"), c.get(tv, "mcDynamicMessageContent"), c.get(tv, "mcTvShine"))), []),
+        "_VideoPlay": c.get(holder, "mcMenuClip") + c.op("PushUndefined") + c.op("Equals2") + c.op("Not")
+        + [Ins(0x9D, [0], target=made)]
+        + c.call(holder, "attachMovie", c.const("mcMovieContent"), c.const("mcMenuClip"), c.num(20), pop=True)
+        + [made]
+        + sum((c.set(tv, k, c.num(v)) for k, v in place.items()), [])
+        + c.call(player, "SetLooping", c.op("PushTrue"), pop=True)
+        + c.call(player, "SetMute", c.op("PushTrue"), pop=True)
+        + c.call(player, "SetSize", c.num(w), c.num(h), pop=True)
+        + c.call(player, "Play", c.const(CLIP), c.op("PushNull"), pop=True)
+        + c.set(this, "mVideoOn", c.op("PushTrue")),
+        "_VideoStop": c.get(this, "mVideoOn") + c.op("Not") + [Ins(0x9D, [0], target=idle)]
+        + c.call(player, "Stop", pop=True) + c.set(this, "mVideoOn", c.op("PushFalse")) + [idle],
+    }
 
 
 def patch_ticker(entries):
@@ -392,7 +455,8 @@ def shade(im, amount):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--game", action="append", required=True)
-    ap.add_argument("--images", required=True)
+    ap.add_argument("--images")
+    ap.add_argument("--video")
     ap.add_argument("--backdrop")
     ap.add_argument("--column")
     ap.add_argument("--shade", type=float, default=0)
@@ -410,16 +474,27 @@ def main():
                 return read_big(p)
         raise SystemExit("%s: not in any --game folder" % rel)
 
-    pics = sorted(f for f in os.listdir(a.images) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")))
-    if not pics:
+    if not a.images and not a.video:
+        ap.error("give --images or --video")
+    pics = [] if a.video else sorted(f for f in os.listdir(a.images) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp")))
+    if not pics and not a.video:
         raise SystemExit("no pictures in %s" % a.images)
     if not 0 < a.hold <= 300:
         raise SystemExit("--hold: 1 to 300 seconds")
+    clip = None
+    if a.video:
+        with open(a.video, "rb") as f:
+            video = f.read()
+        if video[:4] != b"MVhd" or video[8:12] != b"vp60":
+            raise SystemExit("%s: not a VP6 movie of the game's kind" % a.video)
+        clip = struct.unpack_from("<2H", video, 12)
     template = source(TEMPLATE)
     geometry = dict(template)["3"]
     backdrop = cover(Image.open(a.backdrop), W, H) if a.backdrop else Image.new("RGB", (W, H))
     files = {
-        BACKGROUND: write_big(patch_background(source(BACKGROUND), geometry, shade(backdrop, a.shade), len(pics), a.hold))}
+        BACKGROUND: write_big(patch_background(source(BACKGROUND), geometry, shade(backdrop, a.shade), len(pics), a.hold, clip))}
+    if a.video:
+        files[CLIP] = video
     if a.bar == "low":
         files[TICKER] = write_big(patch_ticker(source(TICKER)))
     if a.column:
