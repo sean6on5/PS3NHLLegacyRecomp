@@ -128,6 +128,8 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   options; GAME PATCH has the changes to the game itself. Settings are saved to
   `nhl_settings.ini`.
 - **Mods**: install, enable or disable, and reorder mods.
+- **Commentary Team** (Audio Settings, in the game): pick who calls your games, or a random team every game. Needs a
+  mod with extra announcers, see [docs/COMMENTARY_TEAMS.md](docs/COMMENTARY_TEAMS.md).
 - **Report a problem**: builds one zip with your note, your PC's specs (CPU, GPU and
   Windows version), the settings, the last two game logs and any F9 frame captures.
   You choose where to send it.

@@ -2942,7 +2942,12 @@ void spu_indirect_branch(spu_context* ctx)
         }
     }
 
-    if (!fn && !ctx->policy_mode && ctx->pc >= SPU_JM2_KERNEL_BASE) {
+    /* [NHL local patch #381] Not inside a resident code region: those bytes are known
+     * code wherever it was loaded, and the path below runs them up to the drain's
+     * return point. This block's spu_interp_run has no such stop, so a job loaded high
+     * (EAAudioCore's Speex decoder at LS 0x1DD00) returned into its caller and ran the
+     * caller's code a second time: all of the game's sound died. */
+    if (!fn && !code_owner && !ctx->policy_mode && ctx->pc >= SPU_JM2_KERNEL_BASE) {
         static uint32_t seen[16]; static int n_seen = 0;
         int known = 0;
         for (int i = 0; i < n_seen; i++) if (seen[i] == ctx->pc) { known = 1; break; }
