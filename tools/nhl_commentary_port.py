@@ -20,6 +20,14 @@ game-state variables the scripts read are the same. What differs, and what this 
   4. pbp_eng_keywords.bin (new in Legacy) refers to Legacy's own sample numbers: replaced by a table
      that matches no sample.
   5. A few AHL / OHL team ids were handed to a relocated team: those lines are dropped.
+
+NHL 14 also keeps its announcers quieter than Legacy does. --as-shipped leaves that alone; otherwise:
+
+  6. Waits. Both games have most of the same contexts, and Legacy shortened many of their waits and
+     dropped many once-per-game limits. NHL 14's contexts get Legacy's value where it is shorter, and
+     the waits its scripts put on whole groups of lines (carries, hits, poke checks) come down too.
+  7. Lines that were recorded and set up but switched off (condition "_FALSE") are switched on where
+     their other conditions describe the moment, or where Legacy switched them on.
 """
 import argparse
 import bisect
@@ -43,6 +51,27 @@ SURNAMES = 30000                # first id of the surname list
 NEVER = (0x0019001F, 0x40000000)    # enum constant (bit 30) no penalty type uses
 STICK_SCRIPTS = ("penalty_type_slash_broke_stick", "penalty_type_slash_dropped_stick",
                  "penalty_type_hook_broke_stick", "penalty_type_hook_dropped_stick")
+
+# waits kept by a script, in seconds: NHL 14's -> ours (Legacy's own values, but for the player stats)
+GROUP_WAITS = {"+Group_Carry_mute_for_4_minutes": (120, 3), "+Group_C_Hits_mute_for_6_minutes": (360, 120),
+               "+_Context_mute_poke_check": (15, 5), "+_timer_breakaway_mute": (5, 3),
+               "not_after_other_pbp_context": (75, 4.5), "+Group_Stats_mute_for_3_minutes": (180, 120)}
+# (trigger, speech event) of switched-off contexts to use -> the condition that takes _FALSE's place
+SWITCH_ON = {("CARRY", "CARRY_OZ_ALONG_BLUELINE"): None,
+             ("PASS", "PASS_LOW_OZ_AZ_GENERIC"): None, ("PASS", "PASS_TO_PLAYER_OZ_DOWN_LOW"): None,
+             ("PASS", "PLY_STAT_2_FIGHTING_MAJORS"): None,
+             ("MISS", "PT_2MAN_CHANCE_MULTIPLE_NO_GOALS"): None, ("MISS", "PT_2MAN_CHANCE_MULTIPLE_SCORED"): None,
+             ("GOALIE_COVERS_UP", "PT_2MAN_CHANCE_MULTIPLE_NO_GOALS"): None,
+             ("GOALIE_COVERS_UP", "PT_2MAN_CHANCE_MULTIPLE_SCORED"): None,
+             ("FACEOFF_SETUP", "FIGHT_EFFECT_WAS_WINNING_STILL_WINNING"): None,
+             ("FACEOFF_SETUP", "FIGHT_EFFECT_WAS_LOSING_NOW_WINNING"): None,
+             ("GOAL_REPLAY", "GOAL_REPLAY_5_HOLE"): None, ("GOAL_REPLAY", "GOAL_REPLAY_PWR_FWD_SLOT"): None,
+             ("GOAL_REPLAY", "GOAL_REPLAY_FROM_CROSS_ICE_PASS"): "pass_cross_ice_pass_OZ",
+             ("STORYTELLING", "INJURY_NIS_BACK_TO_DRESSING_ROOM"): None,
+             ("STORYTELLING", "INJURY_NIS_BACK_TO_DRESSING_ROOM_ARM"): None,
+             ("STORYTELLING", "INJURY_NIS_BACK_TO_DRESSING_ROOM_BODY"): None,
+             ("STORYTELLING", "INJURY_NIS_BACK_TO_DRESSING_ROOM_LOWER_BODY"): None,
+             ("STORYTELLING", "INJURY_NIS_BACK_TO_DRESSING_ROOM_WRIST"): None}
 
 
 def u16(d, o):
@@ -148,6 +177,12 @@ def port_scripts(files):
         struct.pack_into(">2I", gas, hits[0] + 4, *NEVER)
 
 
+def text(d, o):
+    """like cstr, for the last string of a file, which has no terminator"""
+    e = d.find(b"\0", o)
+    return bytes(d[o:e if e >= 0 else len(d)]).decode("latin-1")
+
+
 # ---- graffitidata.bin: (parameter, value, kind) -> sample numbers ------------------------------------
 class Graffiti:
     """Header 0x1C, then buckets {count, offset}, entries {parameter, value, kind, offset}, sample
@@ -196,6 +231,95 @@ def port_penalties(g):
     for m, s in generic.items():
         for b in (26, 27, 28):
             g.map[P_PENALTY, 1 << b, m] = s
+
+
+# ---- contexts ------------------------------------------------------------------------------------------
+class Context:
+    """A record of contexts.bin: +8 condition count, +16 wait (seconds, unit), +32 trigger name, +36 speech
+    event, +48 list of conditions {argument count, arguments, script, name}, +56 name."""
+
+    def __init__(self, d, o):
+        self.d, self.o = d, o
+        self.words, triggers = u32(d, 0x28), u32(d, 0x2C)
+        self.trigger = text(d, triggers + u32(d, o + 32))[8:]
+        self.name, self.event = text(d, u32(d, o + 56)), ""
+        e = u32(d, o + 36)
+        if e != 0xFFFFFFFF:
+            self.event = text(d, u32(d, e + 32))
+
+    def conditions(self):
+        """name -> address of the condition"""
+        at = u32(self.d, self.o + 48)
+        return {text(self.d, self.words + u32(self.d, c + 12)): c
+                for c in (u32(self.d, at + 4 * k) for k in range(self.d[self.o + 8]))}
+
+    def swap(self, name, other=None):
+        """drop a condition, or put another one (its address) in its place"""
+        at, c = u32(self.d, self.o + 48), self.conditions()[name]
+        keep = [u32(self.d, at + 4 * k) for k in range(self.d[self.o + 8])]
+        keep = [other if x == c else x for x in keep if x != c or other]
+        struct.pack_into(f">{len(keep)}I", self.d, at, *keep)
+        self.d[self.o + 8] = len(keep)
+
+    def wait(self):
+        """seconds, or None where the wait is of another kind"""
+        return u16(self.d, self.o + 16) if u16(self.d, self.o + 18) == 1 else None
+
+
+def contexts(d):
+    n = u32(d, 0x10)
+    table = next((o for o in range(0x30, len(d) - 8, 4) if not u32(d, o) and u32(d, o + 4) == o + 8 * n), 0)
+    need(table, "contexts.bin: context table not found")
+    return [Context(d, u32(d, table + 8 * i + 4)) for i in range(n)]
+
+
+def fill_silence(files, leg_ctx):
+    """Points 6 and 7 above. Returns what was done, counted."""
+    d, gas, done = files["pbp_eng_contexts.bin"], files["pbp_eng_contextgasscript.gas"], defaultdict(int)
+    all14, theirs = contexts(d), defaultdict(list)
+    for c in contexts(leg_ctx):
+        theirs[c.trigger, c.event, c.name].append(c)
+    todo = dict(SWITCH_ON)
+    for c in all14:
+        has = c.conditions()
+        same = theirs.get((c.trigger, c.event, c.name), [])
+        if len(same) == 1:
+            a, b = c.wait(), same[0].wait()
+            if a and b and b < a:
+                struct.pack_into(">H", d, c.o + 16, b)
+                done["waits shortened"] += 1
+            if "+_Context_RUN_ONCE" in has and "+_Context_RUN_ONCE" not in same[0].conditions() and a:
+                c.swap("+_Context_RUN_ONCE")
+                done["once-per-game limits lifted"] += 1
+        key = c.trigger, c.event
+        if "_FALSE" in has and key in SWITCH_ON:
+            instead = SWITCH_ON[key]
+            other = instead and next((k.conditions()[instead] for k in all14
+                                      if k.trigger == c.trigger and instead in k.conditions()), None)
+            need(other or not instead, f"{c.event}: no condition {instead}")
+            c.swap("_FALSE", other)
+            todo.pop(key, None)
+            done["switched-off lines switched on"] += 1
+    need(not todo, f"contexts not found: {todo}")
+
+    n = u32(gas, 0x24)
+    off = sorted(set(u32(gas, 0x28 + 4 * i) for i in range(n))) + [len(gas)]
+    scripts = defaultdict(set)
+    for c in all14:
+        for name, at in c.conditions().items():
+            if name in GROUP_WAITS:
+                scripts[name].add(u32(d, at + 8))
+    for name, (was, now) in GROUP_WAITS.items():
+        need(len(scripts[name]) == 1, f"script {name} not found")
+        o = u32(gas, 0x28 + 4 * scripts[name].pop())
+        end = off[bisect.bisect_right(off, o)]
+        hits = [x for x in range(o, end - 11, 4)        # integer constant, in 1/60 s
+                if u32(gas, x) == 0xFFFF0190 and not u32(gas, x + 4) and u32(gas, x + 8) == was * 60]
+        need(hits, f"{name}: unexpected script")
+        for x in hits:
+            struct.pack_into(">I", gas, x + 8, int(now * 60))
+        done["group waits shortened"] += 1
+    return dict(done)
 
 
 # ---- names ---------------------------------------------------------------------------------------------
@@ -334,6 +458,7 @@ def main():
                     help="write USRDIR/commentary/NAME/audio (default %(const)s), for the game's Commentary Team "
                          "setting, instead of replacing the game's own announcers")
     ap.add_argument("--sbs", help="NHL 14's pbp_eng_samples.sbs, when it is not in the export")
+    ap.add_argument("--as-shipped", action="store_true", help="keep NHL 14's own waits and switched-off lines")
     ap.add_argument("--no-audio", action="store_true", help="skip copying the (1.1 GB) .sbs")
     a = ap.parse_args()
 
@@ -352,6 +477,9 @@ def main():
     trig = port_triggers(files, leg)
     print(f"triggers given Legacy's id: {len(trig)}\n  " + ", ".join(t[8:] for t in trig))
     port_scripts(files)
+    if not a.as_shipped:
+        done = fill_silence(files, load(a.legacy, "context", "pbp_eng_contexts.bin"))
+        print("less silence: " + ", ".join(f"{v} {k}" for k, v in done.items()))
 
     g = Graffiti(files["pbp_eng_graffitidata.bin"])
     g_leg = Graffiti(load(a.legacy, "speech", "pbp_eng_graffitidata.bin"))

@@ -305,11 +305,24 @@ def decode_xma(xma, seconds, ffmpeg):
     return pcm
 
 
+def part(pcm, begin, end):
+    """The samples between two times, with 10 ms ramps where the clip was cut."""
+    a, b = round(begin * RATE), min(round(end * RATE), len(pcm))
+    out, ramp = pcm[a:b].astype(np.float32), np.linspace(0, 1, RATE // 100, dtype=np.float32)
+    if a:
+        out[:len(ramp)] *= ramp
+    if b < len(pcm):
+        out[-len(ramp):] *= ramp[::-1]
+    return out.astype(np.int16)
+
+
 def convert(job):
     path, arc, start, clips, ffmpeg = job
     out, short = [], 0
-    for sec, o, n in clips:
-        pcm = decode_xma(arc.read(start, o, n), sec, ffmpeg)
+    for sec, o, n, *cut in clips:
+        pcm = decode_xma(arc.read(start, o, n), cut[2] if cut else sec, ffmpeg)
+        if cut:
+            pcm = part(pcm, *cut[:2])
         short += len(pcm) < (sec - 0.05) * RATE
         out.append(sps(pcm))
     with open(path + ".tmp", "wb") as f:
@@ -330,7 +343,8 @@ def convert_all(src, used, cache, ffmpeg, seconds):
     for b in BANKS:
         for k in sorted(by_bank[b]):
             clips = [c for c in range(k * step, min((k + 1) * step, len(src.table[b]))) if (b, c) in used]
-            key = zlib.crc32(repr((clips, RATE, BLOCK, 2)).encode())
+            cuts = [src.table[b][c] for c in clips if len(src.table[b][c]) > 3]
+            key = zlib.crc32(repr((clips, RATE, BLOCK, 2, *cuts)).encode())
             path = os.path.join(cache, f"{b}_{k:04d}_{key:08x}.xas")
             chunks.append((path, [(b, c) for c in clips]))
             if not os.path.exists(path):
@@ -383,10 +397,10 @@ class Phrases:
                     self.team[tid] = theirs
 
     def group(self, token):
-        """'460', '460!', '460*', '20280.2', '105.0-2', '1-9', '@goal', comma lists -> clips"""
+        """'460', '460!', '460*', '20280.2', '105.0-2', '305.0[1.78-]', '1-9', '@goal', comma lists -> clips"""
         out = []
         for t in token.split(","):
-            m = re.fullmatch(r"(@\w+)([!*]?)|(\d+)(?:-(\d+))?(:h)?([!*]?)|(\d+)\.(\d+)(?:-(\d+))?", t)
+            m = re.fullmatch(r"(@\w+)([!*]?)|(\d+)(?:-(\d+))?(:h)?([!*]?)|(\d+)\.(\d+)(?:-(\d+)|\[([\d.]*)-([\d.]*)\])?", t)
             need(m, f"map: '{t}' is not a line group")
             if m[1]:
                 need(m[1] in self.sets, f"map: {m[1]} is not defined")
@@ -396,7 +410,7 @@ class Phrases:
                 flat = sum(self.src.lines.halves.get(int(m[7]), ()), ())
                 lo, hi = int(m[8]), int(m[9] or m[8])
                 need(lo <= hi < len(flat), f"map: group {t} does not exist")
-                out += flat[lo:hi + 1]
+                out += flat[lo:hi + 1] if m[10] is None else [self.cut(flat[lo], float(m[10] or 0), float(m[11] or 0))]
                 continue
             lo, hi = int(m[3]), int(m[4] or m[3])
             ids = [g for g in range(lo, hi + 1) if g in self.src.lines.halves and not (m[5] and g & 1)]
@@ -407,6 +421,17 @@ class Phrases:
                 pick = sum(h, ()) if m[6] == "*" or len(h) == 1 else h[1] or h[0] if m[6] else h[0] or h[1]
                 out += pick
         return tuple(sorted(set(out)))
+
+    def cut(self, clip, begin, end):
+        """A part of a clip becomes a clip of its own: {seconds, offset, size, begin, end, seconds of the whole}."""
+        table = self.src.table["lines"]
+        whole, offset, size = table[clip]
+        end = end or whole
+        need(begin < end <= whole, f"map: line clip {clip} has no part {begin}-{end}")
+        entry = end - begin, offset, size, begin, end, whole
+        if entry not in table:
+            table.append(entry)
+        return table.index(entry)
 
     def names(self, delivery):
         out = {}
