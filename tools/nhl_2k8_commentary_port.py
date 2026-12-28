@@ -48,8 +48,11 @@ ANY_TEAM = 99       # lines_ts: the wording without a team
 NICKNAMES = {301: "Admirals", 303: "Bears", 307: "Chiefs", 308: "Condors", 309: "Crunch", 311: "Falcons", 315: "Gulls",
              320: "Monarchs", 321: "Moose", 323: "Phantoms", 324: "Rampage", 333: "Wolves"}
 # Mods give the Quebec Nordiques and the Hartford Whalers the sound ids of the Remparts and the Wolf Pack. 2K8 has
-# "the Nordiques" among its historic teams, but no Whalers: those go without a name (so no "Wolf Pack" above).
+# "the Nordiques" among its historic teams, but neither Whalers nor Hartford (so no "Wolf Pack" above): "Hartford" is put
+# together from two surnames.
 HISTORIC = {431: 100}
+# Legacy team id -> parts (surname, begin, end) of the plain deliveries, in seconds
+SPLICED = {164: (("hart", 0, 0.298), ("crawford", 0.252, None))}
 # Legacy team id -> 2K8 team id: the NHL (St. Louis and San Jose are swapped) and the nations
 NHL = {i: i for i in range(30)} | {24: 25, 25: 24}
 NATIONS = {34: 34, 35: 35, 36: 36, 37: 37, 38: 48, 39: 38, 40: 39, 41: 40, 46: 41, 49: 42, 50: 43, 51: 44, 52: 45, 53: 46, 54: 47}
@@ -81,7 +84,7 @@ STORY_SECONDS = 3       # a phrase whose clips are this long on average is a sto
 SCORE_GROUPS = re.compile(r"T61[0-4]\d(/99)?|(6\d|7\d|8[0-6]|20025|20026|30211|30212)([.!*].*)?"
                           r"|\{period FIRST_PERIOD=[678]\d.*")
 # events that must not fall silent, however often they come: they keep Legacy's pools, or get LINES
-MUST_SPEAK = re.compile(r"GOAL_(SCORED|SOUT|REVIEW)|NO_GOAL|PENALTY(?!_C_)|PERIOD_(END|O)|GAMEOVER|SIGNOFF|INTRO|FIGHT_START|CUP_"
+MUST_SPEAK = re.compile(r"GOAL_(SCORED|SOUT|REVIEW)|NO_GOAL|PENALTY(?!_C_)|PERIOD_(END|O|\d_)|GAMEOVER|SIGNOFF|INTRO|FIGHT_START|CUP_"
                         r"|(M_|C_)?(PP|PK)_?SET|SAVE(?!_COVERS_C_)|SHOOTOUT|SOUT|INJURY|GOALIE_PULL|STOPPAGE|FACEOFF")
 
 
@@ -336,10 +339,12 @@ def part(pcm, begin, end):
 def convert(job):
     path, arc, start, clips, ffmpeg = job
     out, short = [], 0
-    for sec, o, n, *cut in clips:
-        pcm = decode_xma(arc.read(start, o, n), cut[2] if cut else sec, ffmpeg)
-        if cut:
-            pcm = part(pcm, *cut[:2])
+    for sec, *source in clips:
+        if len(source) == 2:
+            pcm = decode_xma(arc.read(start, *source), sec, ffmpeg)
+        else:
+            pcm = np.concatenate([part(decode_xma(arc.read(start, o, n), whole, ffmpeg), begin, end)
+                                  for o, n, begin, end, whole in zip(*[iter(source)] * 5)])
         short += len(pcm) < (sec - 0.05) * RATE
         out.append(sps(pcm))
     with open(path + ".tmp", "wb") as f:
@@ -450,6 +455,19 @@ class Phrases:
             table.append(entry)
         return table.index(entry)
 
+    def splice(self, parts):
+        """Parts of surnames in one clip: {seconds, then offset, size, begin, end, seconds of the whole for each}."""
+        entry = []
+        for name, begin, end in parts:
+            start, kinds = self.src.names.valued[self.src.surname[name]]
+            whole, offset, size = self.src.table["players"][start + kinds.index(1)]
+            entry += offset, size, begin, end or whole, whole
+        entry = sum(e - b for b, e in zip(entry[2::5], entry[3::5])), *entry
+        table = self.src.table["players"]
+        if entry not in table:
+            table.append(entry)
+        return "players", table.index(entry)
+
     def names(self, delivery):
         out = {}
         for pid, last in self.surnames.items():
@@ -488,6 +506,8 @@ class Phrases:
             start, kinds = self.src.nick.valued.get(theirs, (0, ()))
             if delivery in kinds:
                 out[tid,] = (("teams", start + kinds.index(delivery)),)
+        if delivery == 1:
+            out |= {(tid,): (self.splice(parts),) for tid, parts in SPLICED.items()}
         return Phrase(f"K{delivery}", ("team_ID",), out)
 
     def score(self):

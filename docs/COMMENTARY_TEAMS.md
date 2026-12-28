@@ -37,7 +37,8 @@ together with this one: the first option would then be that mod's team.
 
 Mods give these two teams the sound ids of the Quebec Remparts (431) and the Hartford Wolf Pack (164). The tools name
 them by their own name where one was recorded, and by the city otherwise: Emrick says "Quebec" and "Hartford", Thorne
-"Quebec" and "the Whalers", Cole "the Nordiques" (NHL 2K8 has no Whalers). The two port tools do this by themselves;
+"Quebec" and "the Whalers", Cole "the Nordiques" and "Hartford". NHL 2K8 has neither Whalers nor Hartford, so his
+"Hartford" is put together from the surnames Hart and Crawford (`SPLICED`). The two port tools do this by themselves;
 for the game's own announcers there is
 
 ```
