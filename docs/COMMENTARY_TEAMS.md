@@ -33,6 +33,27 @@ python tools/nhl_2k8_commentary_port.py --nhl2k8 <NHL 2K8 files> --legacy <NHL L
 Without `--team` they replace the game's own announcers (`USRDIR/audio/...`) as before. Do not turn on a mod like that
 together with this one: the first option would then be that mod's team.
 
+### The Nordiques and the Whalers
+
+Mods give these two teams the sound ids of the Quebec Remparts (431) and the Hartford Wolf Pack (164). The tools name
+them by their own name where one was recorded, and by the city otherwise: Emrick says "Quebec" and "Hartford", Thorne
+"Quebec" and "the Whalers", Cole "the Nordiques" (NHL 2K8 has no Whalers). The two port tools do this by themselves;
+for the game's own announcers there is
+
+```
+python tools/nhl_commentary_historic.py --legacy <NHL Legacy export> --out <mod folder>
+```
+
+The real Remparts and Wolf Pack share the ids, so they get the same names. Cutting "Quebec" out of NHL 14's lines
+needs libspeex; `--keep-remparts` leaves that step out.
+
+### Repeats
+
+The engine remembers what was said in "repetition pools". Bob Cole's set adds three (`POOLS` in the tool): stories are
+told once per game, a line about the score at most once in ten minutes, and other lines come back in the order in which
+they were used the longest ago. When a hard pool leaves nothing to say, the next line has its turn or nobody speaks;
+goals, penalties, period ends and the like (`MUST_SPEAK`) never fall silent that way.
+
 ## By decade
 
 For mods whose leagues are decades, the mod can say who calls a home team's games, in `USRDIR/commentary/commentary.ini`:

@@ -46,7 +46,10 @@ ANY_TEAM = 99       # lines_ts: the wording without a team
 
 # 2K8 team id -> nickname, for the clubs that are matched by name (minor leagues)
 NICKNAMES = {301: "Admirals", 303: "Bears", 307: "Chiefs", 308: "Condors", 309: "Crunch", 311: "Falcons", 315: "Gulls",
-             320: "Monarchs", 321: "Moose", 323: "Phantoms", 324: "Rampage", 332: "Wolf Pack", 333: "Wolves"}
+             320: "Monarchs", 321: "Moose", 323: "Phantoms", 324: "Rampage", 333: "Wolves"}
+# Mods give the Quebec Nordiques and the Hartford Whalers the sound ids of the Remparts and the Wolf Pack. 2K8 has
+# "the Nordiques" among its historic teams, but no Whalers: those go without a name (so no "Wolf Pack" above).
+HISTORIC = {431: 100}
 # Legacy team id -> 2K8 team id: the NHL (St. Louis and San Jose are swapped) and the nations
 NHL = {i: i for i in range(30)} | {24: 25, 25: 24}
 NATIONS = {34: 34, 35: 35, 36: 36, 37: 37, 38: 48, 39: 38, 40: 39, 41: 40, 46: 41, 49: 42, 50: 43, 51: 44, 52: 45, 53: 46, 54: 47}
@@ -66,6 +69,20 @@ OPENING_PRIORITY = 400
 # switched off. The generic sign-offs have priority 200 as well, so the playoff ones move ahead of them.
 PLAYOFF_SIGNOFF, PLAYOFF_SUMMARY = "Gameover_Signoff_Playoff", "Playoff_Extro_NHL_Gary_Solo"
 SIGNOFF_PRIORITY = {PLAYOFF_SIGNOFF: 201, "Gameover_Signoff_Stanley_Cup": 202}
+
+# Repetition pools of our own. A pool of type TIM0 remembers {clips} for {seconds}; the engine takes the clip that was
+# used the longest ago, and in mode 1 it does not take one again at all while the pool remembers it: the next sentence
+# has its turn, or nobody says anything. Legacy's pool 1, the only one for the events it has no lines for, holds 300
+# clips, names included, and lets everything come back.
+STORY, SCORES, LINES = 24, 25, 26       # number: name, mode, clips, seconds
+POOLS = {STORY: ("Port_Once_A_Game", 1, 600, 3600.0), SCORES: ("Port_Score_Lines", 1, 60, 600.0),
+         LINES: ("Port_Lines", 0, 600, 3600.0)}
+STORY_SECONDS = 3       # a phrase whose clips are this long on average is a story, not a call of the play
+SCORE_GROUPS = re.compile(r"T61[0-4]\d(/99)?|(6\d|7\d|8[0-6]|20025|20026|30211|30212)([.!*].*)?"
+                          r"|\{period FIRST_PERIOD=[678]\d.*")
+# events that must not fall silent, however often they come: they keep Legacy's pools, or get LINES
+MUST_SPEAK = re.compile(r"GOAL_(SCORED|SOUT|REVIEW)|NO_GOAL|PENALTY(?!_C_)|PERIOD_(END|O)|GAMEOVER|SIGNOFF|INTRO|FIGHT_START|CUP_"
+                        r"|(M_|C_)?(PP|PK)_?SET|SAVE(?!_COVERS_C_)|SHOOTOUT|SOUT|INJURY|GOALIE_PULL|STOPPAGE|FACEOFF")
 
 
 # ---- NHL 2K8's archive -------------------------------------------------------------------------------
@@ -390,7 +407,7 @@ class Phrases:
             self.roster_ids[norm(last)].add(pid)
             self.roster_ids[norm(first), norm(last)].add(pid)
         self.surnames, self.firsts = names.of, firsts
-        self.team = dict(NHL) | NATIONS
+        self.team = dict(NHL) | NATIONS | HISTORIC
         for tid, shown in names.teams.items():
             for theirs, nick in NICKNAMES.items():
                 if tid not in self.team and any(t.lower().endswith(nick.lower()) for t in shown):
@@ -692,8 +709,36 @@ def from_event(i):
     return 0x01000000 | i << 16 | (i + 1 if i else 1) << 8 | i
 
 
-def build(mapped, events, legacy, param_id, sample):
-    """-> (event -> sentences, graffiti map)"""
+def pool_for(event, phrase, seconds, pool):
+    """The repetition pool of a phrase; pool: the one Legacy uses for this event, or 1."""
+    if phrase.key[0] in "PK_":      # names and pauses
+        return 1
+    if not MUST_SPEAK.match(event):
+        if SCORE_GROUPS.fullmatch(phrase.key):
+            return SCORES
+        clips = [c for cs in phrase.clips.values() for c in cs]
+        if sum(map(seconds, clips)) >= STORY_SECONDS * len(clips):
+            return STORY
+    return LINES if pool == 1 else pool
+
+
+def add_pools(d):
+    """repetitionpools.bin with POOLS. Header, count at +0x10, {number, offset} from +0x18 on, the records behind.
+    TIM0 record: number, mode, clips, 0, seconds, 0 x 5, name."""
+    need(d[:8] == b"REP0PS30" and u32(d, 0x1C) == 0x18 + 8 * u32(d, 0x10), "not a table of repetition pools")
+    n, shift = u32(d, 0x10), 8 * len(POOLS)
+    table = [(u32(d, 0x18 + 8 * i), u32(d, 0x1C + 8 * i) + shift) for i in range(n)]
+    body = d[0x18 + 8 * n:]
+    for number, (name, mode, clips, seconds) in POOLS.items():
+        need(all(number != i for i, _ in table), f"repetition pool {number} is taken")
+        table.append((number, 0x18 + 8 * n + shift + len(body)))
+        name = name.encode() + bytes(4 - len(name) % 4)
+        body += b"TIM0" + struct.pack(">4If5I", number, mode, clips, 0, seconds, *[0] * 5) + name
+    return d[:0x10] + struct.pack(">I", len(table)) + d[0x14:0x18] + b"".join(struct.pack(">2I", *x) for x in table) + body
+
+
+def build(mapped, events, legacy, param_id, sample, seconds):
+    """-> (event -> sentences, graffiti map); seconds: clip -> its length"""
     number, graffiti, out = {}, defaultdict(set), {}
     for name, sentences in mapped.items():
         # the repetition pool Legacy uses for this kind of event; 1 is the general one (names, pauses)
@@ -707,8 +752,7 @@ def build(mapped, events, legacy, param_id, sample):
                 kind = 1 + len(p.params)
                 params = [(FIXED, P_PHRASE, v)]
                 params += [(from_event(events[name].index(q)), param_id[q], 0xFFFFFFFF) for q in p.params]
-                plain = p.key[0] in "PK_"
-                words.append((1 if plain else pool, params))
+                words.append((pool_for(name, p, seconds, pool), params))
                 for values, clips in p.clips.items():
                     ids = [sample[c] for c in clips]
                     graffiti[P_PHRASE, v, kind].update(ids)
@@ -877,7 +921,8 @@ def main():
     files.update({n: legacy("speech", n) for n in SPEECH})
     g = Graffiti(files["pbp_eng_graffitidata.bin"])
     legacy_events = sen.events
-    sen.events, g.map = build(mapped, events, legacy_events, param_id, sample)
+    sen.events, g.map = build(mapped, events, legacy_events, param_id, sample, lambda c: src.table[c[0]][c[1]][0] if c[0] in src.table else 0)
+    files["pbp_eng_repetitionpools.bin"] = add_pools(files["pbp_eng_repetitionpools.bin"])
     files["pbp_eng_contexts.bin"] = rebuild_contexts(files["pbp_eng_contexts.bin"])
     files["pbp_eng_sentencedata.bin"] = sen.pack()
     files["pbp_eng_graffitidata.bin"] = g.pack()

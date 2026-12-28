@@ -20,13 +20,15 @@ game-state variables the scripts read are the same. What differs, and what this 
   4. pbp_eng_keywords.bin (new in Legacy) refers to Legacy's own sample numbers: replaced by a table
      that matches no sample.
   5. A few AHL / OHL team ids were handed to a relocated team: those lines are dropped.
+  6. The Nordiques and the Whalers of mods use the sound ids of the Remparts and the Wolf Pack: see
+     nhl_commentary_historic.py. Needs libspeex; --keep-remparts leaves this out.
 
 NHL 14 also keeps its announcers quieter than Legacy does. --as-shipped leaves that alone; otherwise:
 
-  6. Waits. Both games have most of the same contexts, and Legacy shortened many of their waits and
+  7. Waits. Both games have most of the same contexts, and Legacy shortened many of their waits and
      dropped many once-per-game limits. NHL 14's contexts get Legacy's value where it is shorter, and
      the waits its scripts put on whole groups of lines (carries, hits, poke checks) come down too.
-  7. Lines that were recorded and set up but switched off (condition "_FALSE") are switched on where
+  8. Lines that were recorded and set up but switched off (condition "_FALSE") are switched on where
      their other conditions describe the moment, or where Legacy switched them on.
 """
 import argparse
@@ -39,6 +41,8 @@ import struct
 import sys
 import unicodedata
 from collections import defaultdict
+
+from nhl_commentary_historic import nhl14_names
 
 SPEECH = ["pbp_eng_" + n for n in ("acmedata.bin", "acmemoduledef.xml", "acmevents.bin", "graffitidata.bin",
           "repetitionpools.bin", "samples.sbr", "sentencedata.bin", "speecheventdef.csi",
@@ -459,6 +463,7 @@ def main():
                          "setting, instead of replacing the game's own announcers")
     ap.add_argument("--sbs", help="NHL 14's pbp_eng_samples.sbs, when it is not in the export")
     ap.add_argument("--as-shipped", action="store_true", help="keep NHL 14's own waits and switched-off lines")
+    ap.add_argument("--keep-remparts", action="store_true", help="do not rename teams 431 and 164 to Quebec and the Whalers")
     ap.add_argument("--no-audio", action="store_true", help="skip copying the (1.1 GB) .sbs")
     a = ap.parse_args()
 
@@ -468,7 +473,7 @@ def main():
         return bytearray(open(p, "rb").read())
 
     sbs = a.sbs or os.path.join(a.nhl14, "audio", "speech", "pbp_eng_samples.sbs")
-    need(a.no_audio or os.path.isfile(sbs), sbs + " not found (--sbs)")
+    need(a.no_audio and a.keep_remparts or os.path.isfile(sbs), sbs + " not found (--sbs)")
     files = {n: load(a.nhl14, "speech", n) for n in SPEECH}
     files.update({n: load(a.nhl14, "context", n) for n in CONTEXT})
     leg = {n: load(a.legacy, "context", n) for n in ("pbp_eng_contexteventdef.csi", "pbp_eng_contexteventsubscr.bin")}
@@ -494,6 +499,10 @@ def main():
     print("player name ids: " + ", ".join(f"{v} {k}" for k, v in how.items()))
     say = lambda ids: sum(x in ids for x, _ in nleg.players)
     print(f"  Legacy roster players with a spoken name: {say(src)} of {len(nleg.players)} (Legacy's own announcers: {say(leg_ids)})")
+    more = b""
+    if not a.keep_remparts:         # before port_teams: that drops the Plymouth Whalers
+        files["pbp_eng_samples.sbr"], more = nhl14_names(g, files["pbp_eng_samples.sbr"], sbs)
+        print("the Remparts are Quebec now, the Wolf Pack the Whalers")
     for x, was, now in port_teams(g, n14, nleg):
         print(f"team id {x}: lines for {was} dropped (now {now})")
     files["pbp_eng_graffitidata.bin"] = g.pack()
@@ -512,6 +521,8 @@ def main():
         w.writerows(extra)
     if not a.no_audio:
         shutil.copyfile(sbs, os.path.join(out, "speech", "pbp_eng_samples.sbs"))
+        with open(os.path.join(out, "speech", "pbp_eng_samples.sbs"), "ab") as f:
+            f.write(more)
     print("wrote " + a.out)
 
 
