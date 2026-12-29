@@ -580,3 +580,19 @@ extern "C" void nhl_ice_ads_league(ppu_context* ctx)
     const uint32_t lg = (uint32_t)ctx->gpr[6];
     if (lg >= 22 && lg < 32) ctx->gpr[6] = (uint64_t)(uint32_t)nhl_teampack_league_ads(lg);
 }
+
+/* [NHL local patch #390] Goalie gear sets the game leaves out. func_001A4090(kind, set) says how many colour
+ * zones a gear set has, from tables that only hold the sets on the gear lists. The files have some 35 older
+ * sets too; a roster editor can equip them, but they had 0 zones and were drawn all black. Each zone mask
+ * (<piece>_<set>_<n>_tm.rpsgl) holds three zones: 9 for a set with three masks, 6 for one with two (above 6
+ * the game reads the third). Asked by the GEARZONES hook only when the tables do not have the set. */
+extern "C" int nhl_gear_zones(uint32_t kind, uint32_t set)
+{
+    static const uint8_t s_trapper[] = { 12, 14, 15, 17, 23, 27, 0 };             /* two masks */
+    static const uint8_t s_blocker[] = { 12, 14, 15, 17, 18, 21, 23, 27, 35, 0 };
+    static const uint8_t s_pads[]    = { 12, 14, 15, 17, 18, 23, 27, 35, 0 };
+    static const uint8_t* const s_two[] = { s_trapper, s_blocker, s_pads };
+    if (kind > 2 || set == 0) return 0;   /* not goalie gear, or none */
+    for (const uint8_t* p = s_two[kind]; *p; ++p) if (*p == set) return 6;
+    return 9;
+}

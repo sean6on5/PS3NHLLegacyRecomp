@@ -27,6 +27,9 @@ Hooks:
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
+  GEARZONES   func_001A4090 entry and exit -> nhl_gear_zones (nhl_hle.cpp): goalie gear sets the game's
+              tables leave out get their colours (LOCAL_PATCHES #390).
+
   LEAGUES     the more-leagues / more-teams / team-pack / pack-Season hooks (LOCAL_PATCHES #332-#335) and the
               jersey-name / team-text wrappers (#338, #339): 55 functions, data in nhl_hooks_data.py (written by
               nhl_hooks_gen.py). A 'wrap' entry renames the lifted function static func_X_game and puts the
@@ -132,6 +135,18 @@ HOOKS = [
         "edits": [
             ("ctx->gpr[3] = vm_read8(ctx->gpr[3] + 0x63);",
              "        if (nhl_skip_intro()) goto loc_00FB4858;   /* [NHL-SKIPINTRO] hand-added: FlowBoot::Start's beq at 0x00FB4834 always taken (step 2, no autosave notice), Puck Peak's intro skip, LOCAL_PATCHES #297 */"),
+        ],
+    },
+    {
+        "name": "GEARZONES",
+        "marker": "[NHL-GEARZONES]",
+        "func": "void func_001A4090(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_gear_zones(uint32_t kind, uint32_t set);   /* [NHL-GEARZONES] */',
+        "edits": [
+            ("void func_001A4090(ppu_context* ctx) {",
+             "        const uint32_t _nhl_kind = (uint32_t)ctx->gpr[3], _nhl_set = (uint32_t)ctx->gpr[4];   /* [NHL-GEARZONES] hand-added, LOCAL_PATCHES #390 */"),
+            ("loc_001A4360:",
+             "        if ((int32_t)ctx->gpr[3] == 0) ctx->gpr[3] = (uint64_t)nhl_gear_zones(_nhl_kind, _nhl_set);   /* [NHL-GEARZONES] hand-added: a goalie set not in the tables is not black, LOCAL_PATCHES #390 */"),
         ],
     },
 ]
