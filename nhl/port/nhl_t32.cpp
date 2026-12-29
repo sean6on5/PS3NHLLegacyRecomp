@@ -9,7 +9,7 @@
  *  - data: 4 words written at boot (the All-Star teams, the 1345-row NHL calendars).
  *  - league files: the game reads db/nhlng-meta.xml and db/nhlng.db from the game's
  *    folder before cacheboot.big. With 32 teams on, those two opens get copies of the
- *    game's own files (from cacheboot.big) fitted like Puck Peak's fit_meta / fit_db:
+ *    files there (a mod's, #388; else the game's own, from cacheboot.big) fitted like Puck Peak's fit_meta / fit_db:
  *    more rows for Be a GM, wider team fields, 1345-row calendars, and the next seasons'
  *    calendars of the chosen season (#330). Rebuilt at every boot in the temp folder;
  *    nothing in the game folder changes.
@@ -310,28 +310,24 @@ int g_state = 0;                        /* 0 not built, 1 built, -1 failed */
 std::map<std::string, unsigned> g_depths;   /* [#335] the fitted description's field depths (league saves) */
 std::string g_meta_path, g_db_path;
 
-void build_league_files()
+std::string g_title = "BLUS31540";       /* the title folder the game opens its db files from (league_override) */
+
+/* One description + database pair fitted, written and set as the league files. 0 = it does not fit (logged). */
+bool fit_league_files(const std::vector<uint8_t>& meta_b, const std::vector<uint8_t>& db, const char* source)
 {
-    char big[1200];
-    ps3_fs_translate("/dev_bdvd/PS3_GAME/USRDIR/cacheboot.big", big, sizeof big);
-    std::vector<uint8_t> meta_b, db;
-    if (!eb_read(big, "db/nhlng-meta.xml", meta_b) || !eb_read(big, "db/nhlng.db", db)) {
-        printf("[t32] league files: cannot read the game's db files from %s\n", big);
-        g_state = -1; return;
-    }
     std::string meta(meta_b.begin(), meta_b.end()), err;
-    if (nhl_t32_on && !fit_meta(meta, err)) { printf("[t32] league files: description not as expected (%s)\n", err.c_str()); g_state = -1; return; }
+    if (nhl_t32_on && !fit_meta(meta, err)) { printf("[t32] league files: description not as expected (%s)\n", err.c_str()); return false; }
     if (nhl_more_leagues && !fit_leagues(meta, err)) {   /* [#332] */
-        printf("[t32] league files: description not as expected for more leagues (%s)\n", err.c_str()); g_state = -1; return;
+        printf("[t32] league files: description not as expected for more leagues (%s)\n", err.c_str()); return false;
     }
     if (nhl_more_teams && !fit_teams(meta, err)) {   /* [#333] */
-        printf("[t32] league files: description not as expected for more teams (%s)\n", err.c_str()); g_state = -1; return;
+        printf("[t32] league files: description not as expected for more teams (%s)\n", err.c_str()); return false;
     }
     auto depths = meta_depths(meta);
     uint8_t* o = nullptr; size_t on = 0; int widened = 0;
     if (!nhl_t32_fit_db(db.data(), db.size(), depth_of, &depths, nullptr, 0, nhl_t32_on ? kCalendarRows : 0, &o, &on, &widened)) {
         printf("[t32] league files: database not as expected (%s)\n", nhl_roster_last_error);
-        g_state = -1; return;
+        return false;
     }
     /* [#330] the next seasons' calendars of the chosen season (the roster's own when one is loaded) */
     std::vector<uint8_t> fitted(o, o + on);
@@ -339,7 +335,7 @@ void build_league_files()
     uint32_t fsize = be32(&fitted[8]);
     if (nhl_t32_on && !t32_league_calendars(fitted, fsize, err)) {
         printf("[t32] league files: next seasons' calendars not written (%s)\n", err.c_str());
-        g_state = -1; return;
+        return false;
     }
     nhlr_fix_crcs(fitted, fsize);
     g_depths = depths;
@@ -350,7 +346,7 @@ void build_league_files()
     g_db_path = (dir / "nhlng.db").string();
     const bool ok = write_file(g_meta_path, meta.data(), meta.size()) && write_file(g_db_path, fitted.data(), fitted.size());
     const int verified = nhl_db_verify(fitted.data(), fitted.size());
-    if (!ok) { printf("[t32] league files: cannot write %s\n", dir.string().c_str()); g_state = -1; return; }
+    if (!ok) { printf("[t32] league files: cannot write %s\n", dir.string().c_str()); return false; }
     if (nhl_t32_on)
         printf("[t32] league files fitted: %d fields wider, calendars %u rows, next seasons %d-%02d%s%s -> %s\n",
                widened, kCalendarRows, 2015 + nhl_t32_k, (2016 + nhl_t32_k) % 100, nhl_more_leagues ? ", 5-bit leagues" : "",
@@ -358,7 +354,32 @@ void build_league_files()
     else printf("[leagues] league files fitted: %d fields wider (%s%s)%s -> %s\n", widened,
                 nhl_more_leagues ? "5-bit leagues" : "", nhl_more_teams ? ", 9-bit team ids" : "",
                 verified ? "" : " (CRC CHECK FAILED)", dir.string().c_str());
-    g_state = 1;
+    printf("[leagues] league files made from %s\n", source);
+    return true;
+}
+
+/* [#388] The fitted files hide USRDIR/db of the game folder, so they start from the files there: a mod's
+ * nhlng.db holds the career stats and stock tables a roster save has not. Else (or when they do not fit)
+ * the game's own, from cacheboot.big. Called with g_mu held: only the folder goes through
+ * ps3_fs_translate, a db file's path would come back into league_override. */
+void build_league_files()
+{
+    char big[1200], dir[1200];
+    ps3_fs_translate("/dev_bdvd/PS3_GAME/USRDIR/cacheboot.big", big, sizeof big);
+    ps3_fs_translate(("/dev_hdd0/game/" + g_title + "/USRDIR/db").c_str(), dir, sizeof dir);
+    std::vector<uint8_t> meta, db, mod_meta, mod_db;
+    const bool stock_meta = eb_read(big, "db/nhlng-meta.xml", meta), stock_db = eb_read(big, "db/nhlng.db", db);
+    const bool has_db = read_file(std::string(dir) + "/nhlng.db", mod_db);
+    const bool has_meta = read_file(std::string(dir) + "/nhlng-meta.xml", mod_meta);
+    g_state = -1;
+    if ((has_db || has_meta) && (has_db || stock_db) && (has_meta || stock_meta)) {
+        const std::string what = std::string("the mods' ") + (has_db ? "nhlng.db" : "") + (has_db && has_meta ? " and " : "") +
+                                 (has_meta ? "nhlng-meta.xml" : "") + " (" + dir + ")";
+        if (fit_league_files(has_meta ? mod_meta : meta, has_db ? mod_db : db, what.c_str())) { g_state = 1; return; }
+        printf("[leagues] %s not usable here, trying the game's own\n", what.c_str());
+    }
+    if (!stock_meta || !stock_db) { printf("[t32] league files: cannot read the game's db files from %s\n", big); return; }
+    if (fit_league_files(meta, db, "the game's own (cacheboot.big)")) g_state = 1;
 }
 
 bool ends_with(const char* s, const char* suf)
@@ -374,7 +395,10 @@ int league_override(const char* guest, char* out, size_t cap)
     const bool meta = ends_with(guest, "/USRDIR/db/nhlng-meta.xml"), db = ends_with(guest, "/USRDIR/db/nhlng.db");
     if (!meta && !db) return 0;
     std::lock_guard<std::mutex> lk(g_mu);
-    if (g_state == 0) build_league_files();
+    if (g_state == 0) {
+        g_title.assign(guest + 15, strcspn(guest + 15, "/"));
+        build_league_files();
+    }
     if (g_state != 1) return 0;   /* the game's own files then (cacheboot.big) */
     snprintf(out, cap, "%s", (meta ? g_meta_path : g_db_path).c_str());
     for (char* p = out; *p; p++) if (*p == '\\') *p = '/';

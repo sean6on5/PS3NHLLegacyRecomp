@@ -26,6 +26,8 @@ Hooks:
               (LOCAL_PATCHES #296).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
+  CAREERYEARS func_002444F0 / func_00243758 entries: career stats load every season, not only those up to
+              the league's current year; func_001FDF44: room for them in the list of years (LOCAL_PATCHES #387).
 
   LEAGUES     the more-leagues / more-teams / team-pack / pack-Season hooks (LOCAL_PATCHES #332-#335) and the
               jersey-name / team-text wrappers (#338, #339): 55 functions, data in nhl_hooks_data.py (written by
@@ -132,6 +134,36 @@ HOOKS = [
         "edits": [
             ("ctx->gpr[3] = vm_read8(ctx->gpr[3] + 0x63);",
              "        if (nhl_skip_intro()) goto loc_00FB4858;   /* [NHL-SKIPINTRO] hand-added: FlowBoot::Start's beq at 0x00FB4834 always taken (step 2, no autosave notice), Puck Peak's intro skip, LOCAL_PATCHES #297 */"),
+        ],
+    },
+    {
+        "name": "CAREERYEARS-A",
+        "marker": "[NHL-CAREERYEARS]",
+        "func": "void func_002444F0(ppu_context* ctx) {",
+        "before_func": None,
+        "edits": [
+            ("void func_002444F0(ppu_context* ctx) {",
+             "        ctx->gpr[5] = 2100;   /* [NHL-CAREERYEARS] hand-added: last season to load, was the league's current year, LOCAL_PATCHES #387 */"),
+        ],
+    },
+    {
+        "name": "CAREERYEARS-B",
+        "marker": "[NHL-CAREERYEARS]",
+        "func": "void func_00243758(ppu_context* ctx) {",
+        "before_func": None,
+        "edits": [
+            ("void func_00243758(ppu_context* ctx) {",
+             "        ctx->gpr[5] = 2100;   /* [NHL-CAREERYEARS] hand-added: last season to load, was the league's current year, LOCAL_PATCHES #387 */"),
+        ],
+    },
+    {
+        "name": "CAREERYEARS-LIST",
+        "marker": "[NHL-CAREERYEARS]",
+        "func": "void func_001FDF44(ppu_context* ctx) {",
+        "before_func": None,
+        "edits": [
+            ("ctx->gpr[22] = (int64_t)(int32_t)(0x19);",
+             "        ctx->gpr[6] = 100; ctx->gpr[22] = 100;   /* [NHL-CAREERYEARS] hand-added: were 4 and 25: how many years back the list goes, and its heap buffer (8 bytes each), LOCAL_PATCHES #387 */"),
         ],
     },
 ]
