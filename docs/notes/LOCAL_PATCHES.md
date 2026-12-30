@@ -1002,3 +1002,12 @@ User chose the full group build (not the Norway-group hack).
 - Every read of the two rules through 0x024D9C2C goes through nhl_offside_rule / nhl_icing_rule: offside func_006D9914, 0118B968, 01258230, 013980C8 (twice); icing func_006D5060, 011A8848, 011A8CF8 (twice), 013976C8 (twice), 0139A8B8, 013FDBB8. Found by following the pointer through each of the functions that load it.
 - nhl_hooks.py: an edit can name which match of its anchor it wants (func_013980C8 has the same read twice).
 - Checked (cloud, Linux): 16 hooks apply and are idempotent, the 8 chunks compile; the answers for 10 leagues x 2 home teams x every choice, lifted func_0139A8B8 for icing, the option lists as the settings screen reads them, and an older rules.ini without the two rules leaves both rows alone. The other readers were not run on their own.
+
+## #391 No painted trapezoid when the rule is off (nhl/port/nhl_ice_cover.cpp, nhl_rules.cpp, rsx_d3d12_backend.c; 2026-12-30)
+- User request: in games on NHL (type 0) rinks where the trapezoid rule is off, lay his texture over the ice to hide the painted trapezoid.
+- The lines are in rendering/icesurface/centerlogo_<team>_cm.rpsgl, a full-rink 2048x4096 DXT5 texture with mips (loader func_015A2844). The cover is a mod file, USRDIR/rules/trapezoid_cover.dds: same size and format, clear except for ice-coloured patches. Not in this repository. Without it nothing changes.
+- The cover goes on the uploaded copy in vp_upload_tex_slot, on every mip level: whole blocks are copied, partly clear ones blended and encoded again, the ice's own alpha kept. The cache slot remembers whether it has the cover (VPTexSlot.cover), so the ice is uploaded again when the answer changes. Decided there and not when the file is opened, because the match's rules may not be set up yet at that point.
+- Answer: 0x024D4ED0 (rink type) is 0, and rule 11 is Off, or By Decade in a decade with trapezoid off. Without a match (*0x024D9C2C null) a cached texture stays as it is. By Rink never hides it. On hides nothing even with penalties off.
+- Guard: at least 75% of the pixels under the opaque patches must be within 24 of the patch's colour, else the texture is left alone. The mod's 68 centerlogo files are at 90% or more.
+- Log: `[icecover]`. NHL_ICE_COVER=0 turns it off.
+- Checked (cloud, Linux, address and undefined-behaviour sanitizers): the answer for 2 rink types x 10 leagues x 4 choices; the cover over centerlogo_0 on all levels against the shrunk level 0, and by eye. Not run in a game.

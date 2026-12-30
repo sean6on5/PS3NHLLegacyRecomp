@@ -308,6 +308,17 @@ extern "C" int nhl_trapezoid_rule(void)
     return vm_base[0x024D18D5u] != 0 && rd32(rules + 4) != 0;
 }
 
+/* For the painted lines (nhl_ice_cover.cpp, #391): 1 = the rule is chosen Off, or By Decade in a decade
+ * without it; 0 = it is not; -1 = no match. */
+extern "C" int nhl_trapezoid_chosen_off(void)
+{
+    const uint32_t rules = rd32(0x024D9C2Cu);
+    if (!guest_ptr(rules)) return -1;
+    const uint32_t choice = rd32(rules + kRuleTrapezoid * 4);
+    if (choice > 2) return -1;
+    return choice == 2 || (choice == 0 && home_era().trapezoid == 0);
+}
+
 /* Hooks [NHL-TWOLINE], after the three reads of rule 5 in a match (func_01398F28 the call,
  * func_019DAE5C the AI's condition, func_0118B968 a pass choice): the choice -> 1 on, 0 off. */
 extern "C" uint32_t nhl_two_line_rule(uint32_t choice)

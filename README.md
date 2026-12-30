@@ -49,7 +49,9 @@ Join our discord! https://discord.gg/UU9bpt4Qmx
   Trapezoid can follow the rink as before (By Rink) or be forced on or off.
 - **Rules by decade**: a mod whose leagues are decades can ship `USRDIR/rules/rules.ini` with the
   two-line pass, trapezoid, offside and icing rules per home league (or home team). Those rows then
-  offer By Decade next to the fixed choices.
+  offer By Decade next to the fixed choices. With a `USRDIR/rules/trapezoid_cover.dds` (2048x4096
+  DXT5 with mips, clear except for ice-coloured patches), NHL rinks lose their painted trapezoid when
+  the rule is off.
 - **PlayStation controllers** (v1.0.2): the PS5 DualSense and PS4 DualShock 4 work
   natively, without Steam Input or DS4Windows. A small raw-HID reader in `cellPad.c`
   handles USB and Bluetooth, rumble and the player-colour light bar, merged with
