@@ -33,7 +33,7 @@ python tools/nhl_2k8_commentary_port.py --nhl2k8 <NHL 2K8 files> --legacy <NHL L
 Without `--team` they replace the game's own announcers (`USRDIR/audio/...`) as before. Do not turn on a mod like that
 together with this one: the first option would then be that mod's team.
 
-### The Nordiques and the Whalers
+### The Nordiques, the Whalers and the Golden Knights
 
 Mods give these two teams the sound ids of the Quebec Remparts (431) and the Hartford Wolf Pack (164). The tools name
 them by their own name where one was recorded, and by the city otherwise: Emrick says "Quebec" and "Hartford", Thorne
@@ -44,6 +44,9 @@ for the game's own announcers there is
 ```
 python tools/nhl_commentary_historic.py --legacy <NHL Legacy export> --out <mod folder>
 ```
+
+The Vegas Golden Knights (511) are younger than all three games. All three teams say "the Knights", and Emrick also "Las
+Vegas" where a line asks for the city.
 
 The real Remparts and Wolf Pack share the ids, so they get the same names. Cutting "Quebec" out of NHL 14's lines
 needs libspeex; `--keep-remparts` leaves that step out.

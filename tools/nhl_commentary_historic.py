@@ -1,13 +1,16 @@
-"""The Quebec Nordiques and the Hartford Whalers in the commentary.
+"""The Quebec Nordiques, the Hartford Whalers and the Vegas Golden Knights in the commentary.
 
   python tools/nhl_commentary_historic.py --legacy <NHL Legacy export> --out <mod folder>
 
 Mods that add the two teams give them the sound ids of the Quebec Remparts (431) and the Hartford Wolf Pack (164),
-so the announcers call them that. This names them by their own name where one was recorded, by the city otherwise:
+so the announcers call them that. This names them by their own name where one was recorded, by the city otherwise.
+The Golden Knights (511) are younger than all three games and have no lines at all; they get those of other Knights:
 
                Legacy (Mike Emrick)       NHL 14 (Gary Thorne)               NHL 2K8 (Bob Cole)
   431 Quebec   "Quebec"                   "Quebec", cut out of the welcome   "the Nordiques"
-  164 Hartford "Hartford"                 "the Whalers" (Plymouth, OHL)      no name; a line without one
+  164 Hartford "Hartford"                 "the Whalers" (Plymouth, OHL)      "Hartford", from two surnames
+  511 Vegas    "Las Vegas" and            "the Knights" (London, OHL)        "the Knights"
+               "the Knights"
 
 Run by itself, this writes the changed table for Legacy's own announcers to <mod folder>/USRDIR/audio/speech.
 nhl_commentary_port.py and nhl_2k8_commentary_port.py take care of the other two. No game data is part of this script.
@@ -21,18 +24,20 @@ import sys
 
 import numpy as np
 
-HARTFORD, QUEBEC, PLYMOUTH = 164, 431, 414
+HARTFORD, QUEBEC, VEGAS, PLYMOUTH, LONDON = 164, 431, 511, 414, 407
 TEAM, HOME, AWAY = 1, 3, 4      # team_ID, team_home, team_away
 P_TEAMS = (1, 3, 4, 67, 68)     # .. and the playoff teams
 
 # Legacy: phrases that name the city -> the same with the nickname
 LEGACY_PHRASE, CITY_TO_NICKNAME = 298, {918: 922, 919: 923, 1691: 1692}
+LAS_VEGAS, KNIGHTS = 1064, 2039     # names for created teams
 
-# NHL 14: "between the Quebec Remparts", "and the Quebec Remparts", the same two for the Plymouth Whalers; what to
-# keep of them, in milliseconds. The welcome says home team and away team, every other line only the name.
+# NHL 14: "between the Quebec Remparts", "and the Quebec Remparts", the same two for the Plymouth Whalers and the
+# London Knights; what to keep of them, in milliseconds. The welcome says home team and away team, every other line only the name.
 CUTS = {(QUEBEC, HOME): (QUEBEC, HOME, ((0, 362), (482, 855))), (QUEBEC, AWAY): (QUEBEC, AWAY, ((0, 218), (358, 770))),
         (HARTFORD, HOME): (PLYMOUTH, HOME, ((0, 655), (1035, 1600))),
-        (HARTFORD, AWAY): (PLYMOUTH, AWAY, ((0, 325), (685, 1307)))}
+        (HARTFORD, AWAY): (PLYMOUTH, AWAY, ((0, 325), (685, 1307))),
+        (VEGAS, HOME): (LONDON, HOME, ((0, 485), (795, 1364))), (VEGAS, AWAY): (LONDON, AWAY, ((0, 322), (645, 1271)))}
 NAMES = ((HOME, (482, 855)), (AWAY, (358, 770)))        # "Quebec", twice
 
 
@@ -149,6 +154,9 @@ def legacy_names(g):
             g.map[called] = tuple(sorted(set(g.map[called]) - gone | clips))
             done[team] = done.get(team, 0) + len(gone)
         g.map[TEAM, team, 2] = tuple(sorted(mine))
+    # each phrase only takes its own kind of name from these: "Las Vegas" where a city that ends in -s belongs
+    nicknames = {c for n in CITY_TO_NICKNAME.values() for c in g.map[LEGACY_PHRASE, n, 2]}
+    g.map[TEAM, VEGAS, 2] = tuple(sorted({*g.map[TEAM, LAS_VEGAS, 2], *nicknames & {*g.map[TEAM, KNIGHTS, 2], *g.map[TEAM, LONDON, 2]}}))
     return done
 
 
@@ -179,6 +187,7 @@ def nhl14_names(g, sbr, sbs):
     for p in (p for p in P_TEAMS if p not in (HOME, AWAY)):
         old = set(g.map[p, QUEBEC, 2])
         g.map[p, HARTFORD, 2] = g.map[p, PLYMOUTH, 2]
+        g.map[p, VEGAS, 2] = g.map[p, LONDON, 2]
         g.map[p, QUEBEC, 2] = tuple(sorted(quebec))
         for k in [k for k in g.map if k[0] not in P_TEAMS and k[2] == 2 and old & set(g.map[k])]:
             g.map[k] = tuple(sorted(set(g.map[k]) - old | quebec))

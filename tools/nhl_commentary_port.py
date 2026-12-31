@@ -20,7 +20,7 @@ game-state variables the scripts read are the same. What differs, and what this 
   4. pbp_eng_keywords.bin (new in Legacy) refers to Legacy's own sample numbers: replaced by a table
      that matches no sample.
   5. A few AHL / OHL team ids were handed to a relocated team: those lines are dropped.
-  6. The Nordiques and the Whalers of mods use the sound ids of the Remparts and the Wolf Pack: see
+  6. The Nordiques and the Whalers of mods use the sound ids of the Remparts and the Wolf Pack, Vegas has none: see
      nhl_commentary_historic.py. Needs libspeex; --keep-remparts leaves this out.
 
 NHL 14 also keeps its announcers quieter than Legacy does. --as-shipped leaves that alone; otherwise:
@@ -463,7 +463,7 @@ def main():
                          "setting, instead of replacing the game's own announcers")
     ap.add_argument("--sbs", help="NHL 14's pbp_eng_samples.sbs, when it is not in the export")
     ap.add_argument("--as-shipped", action="store_true", help="keep NHL 14's own waits and switched-off lines")
-    ap.add_argument("--keep-remparts", action="store_true", help="do not rename teams 431 and 164 to Quebec and the Whalers")
+    ap.add_argument("--keep-remparts", action="store_true", help="do not rename teams 431 and 164 to Quebec and the Whalers, nor name 511 the Knights")
     ap.add_argument("--no-audio", action="store_true", help="skip copying the (1.1 GB) .sbs")
     a = ap.parse_args()
 
@@ -502,7 +502,7 @@ def main():
     more = b""
     if not a.keep_remparts:         # before port_teams: that drops the Plymouth Whalers
         files["pbp_eng_samples.sbr"], more = nhl14_names(g, files["pbp_eng_samples.sbr"], sbs)
-        print("the Remparts are Quebec now, the Wolf Pack the Whalers")
+        print("the Remparts are Quebec now, the Wolf Pack the Whalers, Vegas the Knights")
     for x, was, now in port_teams(g, n14, nleg):
         print(f"team id {x}: lines for {was} dropped (now {now})")
     files["pbp_eng_graffitidata.bin"] = g.pack()

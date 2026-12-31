@@ -50,7 +50,7 @@ NICKNAMES = {301: "Admirals", 303: "Bears", 307: "Chiefs", 308: "Condors", 309: 
 # Mods give the Quebec Nordiques and the Hartford Whalers the sound ids of the Remparts and the Wolf Pack. 2K8 has
 # "the Nordiques" among its historic teams, but neither Whalers nor Hartford (so no "Wolf Pack" above): "Hartford" is put
 # together from two surnames.
-HISTORIC = {431: 100}
+HISTORIC = {431: 100, 511: 406}      # .. and "the Knights" for Vegas
 # Legacy team id -> parts (surname, begin, end) of the plain deliveries, in seconds
 SPLICED = {164: (("hart", 0, 0.298), ("crawford", 0.252, None))}
 # Legacy team id -> 2K8 team id: the NHL (St. Louis and San Jose are swapped) and the nations
