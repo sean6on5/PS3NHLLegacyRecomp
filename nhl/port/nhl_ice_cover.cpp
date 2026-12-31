@@ -1,8 +1,8 @@
 /* [NHL local patch #391] No painted trapezoid on NHL ice when the trapezoid rule is off.
  *
- * The rink's lines, trapezoid included, are part of each team's 2048x4096 DXT5 ice texture
+ * The rink's lines, trapezoid included, are part of each team's 2048x4096 DXT3 or DXT5 ice texture
  * (rendering/icesurface/centerlogo_<team>_cm.rpsgl). A mod may ship USRDIR/rules/trapezoid_cover.dds, a
- * picture of the same size and format with mips: clear everywhere except ice-coloured patches over the
+ * DXT5 picture of the same size with mips: clear everywhere except ice-coloured patches over the
  * trapezoid's lines. It is laid over the copy of the ice that goes to the graphics card; the game's
  * memory and the files stay as they are.
  *
@@ -151,7 +151,8 @@ bool is_ice(const std::vector<Block>& level, const uint8_t* src)
 /* 1 = cover, 0 = plain, -1 = not such a texture, or not known now. */
 int want(uint32_t w, uint32_t h, uint32_t fmt)
 {
-    if (w != 2048 || h != 4096 || (fmt & 0x9F) != 0x88 || !cover().w) return -1;
+    const uint32_t f = fmt & 0x9F;   /* 0x87 DXT3 (the mod's rinks), 0x88 DXT5: the colour half is the same */
+    if (w != 2048 || h != 4096 || (f != 0x87 && f != 0x88) || !cover().w) return -1;
     const int off = nhl_trapezoid_chosen_off();
     if (off <= 0) return off;
     const uint8_t* rink = vm_base + 0x024D4ED0u;
