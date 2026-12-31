@@ -299,6 +299,7 @@ typedef struct {
     u32 pitch;          /* [#173] guest row pitch the contents were decoded with (0 = packed) */
     int hp_heap; u64 hp_off, hp_size;   /* [#220] placed-resource block (hp_size 0 = committed) */
     u32 hbytes;         /* [#239] source bytes csum/scsum cover (whole mip chain when nl > 1) */
+    int cover;          /* [NHL local patch #391] uploaded with the port's cover on it */
 } VPTexSlot;
 /* Distinct textures uploadable per frame. Four was enough for a UI/atlas-style
  * frame but not for a scene: this title binds ~20 distinct textures per frame,
@@ -5557,6 +5558,11 @@ int (*g_vp6_frame_of_hook)(u32 ea, u32* wh) = 0;   /* [#178] set by the NHL VP6 
  * whether an address is a movie Y/U/V plane; its bytes are copied into a ring of host
  * buffers at record time and uploaded from there. NHL_VP6_SNAP=0 = old (read at execute). */
 int (*g_vp6_plane_hook)(u32 ea, u32* wh, int* idx) = 0;
+/* [NHL local patch #391] A picture laid over a texture as it is uploaded (nhl_ice_cover.cpp). want: 1 = with
+ * it, 0 = plain, -1 = no opinion (a cached texture stays as it is). apply: one DXT level, src = the
+ * guest's packed blocks, dst = the copy to change; 0 = not this texture, leave the other levels too. */
+int (*g_tex_cover_want)(u32 w, u32 h, u32 fmt) = 0;
+int (*g_tex_cover_apply)(u32 level, u32 w, u32 h, const u8* src, u8* dst, u32 pitch) = 0;
 static const u8* s_tex_snap = NULL;   /* consumed by the next vp_upload_tex_slot */
 static void vp6_snap_record(D3D12DrawRecord* dr)
 {
@@ -5898,6 +5904,7 @@ static int vp_upload_tex_slot(u32 off, u32 w, u32 h, u32 fmt, int cube, u32 mips
         if (!evict_old) freeslot = empty >= 0 ? empty : lru;
     }
     #undef TEX_MATCH
+    const int cover = (dxt && !cube && !tpitch && !snap && g_tex_cover_want) ? g_tex_cover_want(w, h, fmt) : -1;   /* #391 */
     u32 prehash = 0, prehash_nb = 0; int have_prehash = 0;   /* #136: stale path's full hash (#239: + its length) */
     if (hit >= 0) {
         VPTexSlot* c = &s_d3d.vp_tex[hit];
@@ -5907,6 +5914,7 @@ static int vp_upload_tex_slot(u32 off, u32 w, u32 h, u32 fmt, int cube, u32 mips
           if (nocache < 0) { const char* e = getenv("TEX_NOCACHE");
                              nocache = e ? atoi(e) : 0; }
           if (nocache) slot = hit; }
+        if (cover >= 0 && cover != c->cover) slot = hit;   /* #391: same bytes, but the cover goes on or off */
         if (slot < 0) {
             /* Held from an earlier frame: re-upload only if the guest bytes
              * changed. Most of this scene's textures are static, and converting
@@ -6592,6 +6600,10 @@ static int vp_upload_tex_slot(u32 off, u32 w, u32 h, u32 fmt, int cube, u32 mips
                            vm_base + _off0 + _f * _face_bytes + lvl_src[l],
                            lvl_w[l], lvl_h[l], &tll, rsx_texture_argb_is_rgba());
     }
+    if (cover > 0 && g_tex_cover_apply)   /* #391: over the uploaded copy, level by level */
+        for (u32 l = 0; l < nl; l++)
+            if (!g_tex_cover_apply(l, nl > 1 ? lvl_w[l] : w, nl > 1 ? lvl_h[l] : h, vm_base + off + lvl_src[l],
+                                   _map0 + lvl_off[l], nl > 1 ? lvl_pitch[l] : pitch)) break;
     if (ro < 0) t->up->lpVtbl->Unmap(t->up, 0, NULL);   /* #219: the ring stays mapped */
     HITCH_ADD(g_hitch_texup_decode_us, ps3_qpc_us() - _dec0);
     const u64 src_base = ro >= 0 ? (u64)ro : 0u;
@@ -6663,6 +6675,7 @@ static int vp_upload_tex_slot(u32 off, u32 w, u32 h, u32 fmt, int cube, u32 mips
     t->cube = cube; t->used = 1; t->nl = nl;   /* #119 */
     t->last_frame = (u32)s_d3d.frame_count;   /* #136 */
     t->pitch = tpitch;                        /* #173 */
+    t->cover = cover > 0;                     /* #391 */
     { u32 nb = tpitch ? tpitch * (dxt ? blkrows : h) : dxt ? (blkrow * blkrows) : (w * h * bpp);
       /* [NHL local patch #239] The checksums covered level 0 only, so mips written
        * after the first upload (or changed while level 0 stayed equal) were never
