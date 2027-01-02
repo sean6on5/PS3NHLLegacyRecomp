@@ -24,6 +24,12 @@ Hooks:
   NOCROWD     func_0156905C / func_0145AD30 entry: NHL_NO_CROWD switch (LOCAL_PATCHES #294).
   SAVEBACK    func_00FBBF18 entry: back out of the save list without the failed-load dialog
               (LOCAL_PATCHES #296).
+  ANTHEM      func_0021711C entry -> nhl_anthem_country (nhl_anthem.cpp): a team's country from its name
+              (LOCAL_PATCHES #386).
+  INTRO       func_006DF478 / func_014640AC: the home league as the anthem-or-run-out list sees it ->
+              nhl_intro_league (nhl_intro.cpp, LOCAL_PATCHES #389).
+  INTRO-SKIP  func_013FB754 entry: no pregame scenes for a listed arena, team or league -> nhl_intro_skip
+              (nhl_intro.cpp, LOCAL_PATCHES #428).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -122,6 +128,46 @@ HOOKS = [
         "edits": [
             ("void func_00FBBF18(ppu_context* ctx) {",
              "        if (cellSaveData_take_list_back() && (int32_t)vm_read32(ctx->gpr[3] + 0x28) == 1) { vm_write32(vm_read32(vm_read32(ctx->gpr[3] + 0x18) + 0x4C) + 0x10, 1); vm_write32(ctx->gpr[3] + 0x20, 1); return; }   /* [NHL-SAVEBACK] hand-added: backed out of the save list: answer Cancel (button 1) to the failed-load dialog without opening it, func_00FAF848 polls it next update, LOCAL_PATCHES #296 */"),
+        ],
+    },
+    {
+        "name": "ANTHEM",
+        "marker": "[NHL-ANTHEM]",
+        "func": "void func_0021711C(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_anthem_country(uint32_t team);   /* [NHL-ANTHEM] */',
+        "edits": [
+            ("void func_0021711C(ppu_context* ctx) {",
+             "        { const int _nhl_country = nhl_anthem_country((uint32_t)ctx->gpr[4]); if (_nhl_country >= 0) { ctx->gpr[3] = (uint64_t)_nhl_country; return; } }   /* [NHL-ANTHEM] hand-added: anthems.ini, LOCAL_PATCHES #386 */"),
+        ],
+    },
+    {
+        "name": "INTRO-SOUND",
+        "marker": "[NHL-INTRO]",
+        "func": "void func_006DF478(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_intro_league(uint32_t league);   /* [NHL-INTRO] */',
+        "edits": [
+            ("ctx->gpr[3] = vm_read16(ctx->gpr[4] + 0x5A);",
+             "        ctx->gpr[3] = nhl_intro_league((uint32_t)ctx->gpr[3]);   /* [NHL-INTRO] hand-added: the intro's sound, anthem or run out from intros.ini, LOCAL_PATCHES #389 */"),
+        ],
+    },
+    {
+        "name": "INTRO-SCENES",
+        "marker": "[NHL-INTRO]",
+        "func": "void func_014640AC(ppu_context* ctx) {",
+        "before_func": 'extern "C" uint32_t nhl_intro_league(uint32_t league);   /* [NHL-INTRO] */',
+        "edits": [
+            ("ctx->gpr[31] = vm_read16(ctx->gpr[31] + 0x5A);",
+             "        ctx->gpr[31] = nhl_intro_league((uint32_t)ctx->gpr[31]);   /* [NHL-INTRO] hand-added: the intro's scenes, anthem or run out from intros.ini, LOCAL_PATCHES #389 */"),
+        ],
+    },
+    {
+        "name": "INTRO-SKIP",
+        "marker": "[NHL-INTROSKIP]",
+        "func": "void func_013FB754(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_intro_skip(uint32_t script);   /* [NHL-INTROSKIP] */',
+        "edits": [
+            ("void func_013FB754(ppu_context* ctx) {",
+             "        if (nhl_intro_skip((uint32_t)ctx->gpr[4])) return;   /* [NHL-INTROSKIP] hand-added: no pregame scenes, from intros.ini, LOCAL_PATCHES #428 */"),
         ],
     },
     {
