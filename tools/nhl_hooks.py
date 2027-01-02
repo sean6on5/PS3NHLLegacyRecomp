@@ -28,6 +28,8 @@ Hooks:
               (LOCAL_PATCHES #386).
   INTRO       func_006DF478 / func_014640AC: the home league as the anthem-or-run-out list sees it ->
               nhl_intro_league (nhl_intro.cpp, LOCAL_PATCHES #389).
+  INTRO-SKIP  func_013FB754 entry: no pregame scenes for a listed arena, team or league -> nhl_intro_skip
+              (nhl_intro.cpp, LOCAL_PATCHES #428).
   SKIPINTRO   func_00FB4804 (FlowBoot::Start): NHL_SKIP_INTRO switch, beq at 0x00FB4834 always
               taken (LOCAL_PATCHES #297; the data byte is written in boot_main.cpp).
 
@@ -156,6 +158,16 @@ HOOKS = [
         "edits": [
             ("ctx->gpr[31] = vm_read16(ctx->gpr[31] + 0x5A);",
              "        ctx->gpr[31] = nhl_intro_league((uint32_t)ctx->gpr[31]);   /* [NHL-INTRO] hand-added: the intro's scenes, anthem or run out from intros.ini, LOCAL_PATCHES #389 */"),
+        ],
+    },
+    {
+        "name": "INTRO-SKIP",
+        "marker": "[NHL-INTROSKIP]",
+        "func": "void func_013FB754(ppu_context* ctx) {",
+        "before_func": 'extern "C" int nhl_intro_skip(uint32_t script);   /* [NHL-INTROSKIP] */',
+        "edits": [
+            ("void func_013FB754(ppu_context* ctx) {",
+             "        if (nhl_intro_skip((uint32_t)ctx->gpr[4])) return;   /* [NHL-INTROSKIP] hand-added: no pregame scenes, from intros.ini, LOCAL_PATCHES #428 */"),
         ],
     },
     {

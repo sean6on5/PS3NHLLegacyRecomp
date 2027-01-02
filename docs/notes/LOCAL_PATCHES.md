@@ -988,6 +988,12 @@ User chose the full group build (not the Norway-group hack).
 
 ## #389 Pregame intro by league (nhl/port/nhl_intro.cpp, tools/nhl_hooks.py INTRO-SOUND / INTRO-SCENES; 2026-12-24)
 - User request: his 2000s league (id 2) should get the team run out and warmup instead of the anthem; the older decades keep the anthem.
-- Stock: the home team's league 2..8 = anthem, any other = run out, in two copies: func_014640AC (scenes: condition 0x66 of nis/scripts.bin, pregame flow func_010C4608) and func_006DF478 (sound: flag +0x806 set by func_006DF748). Mode values 3..10 ([[0x0222FF14]+0x18]+0x10) force the anthem and func_011C2AAC the run out, before the league counts; both stay.
+- Stock: the home team's league 2..8 = anthem, any other = run out, in two copies: func_014640AC (scenes: condition 0x66 of nis/scripts.bin; the crowd's pose, func_010C4608) and func_006DF478 (sound: flag +0x806 set by func_006DF748). Mode values 3..10 ([[0x0222FF14]+0x18]+0x10) force the anthem and func_011C2AAC the run out, before the league counts; both stay.
 - Fix: both league reads go through nhl_intro_league, which returns league 0 or 2 (an id with the wanted intro) from the mod's USRDIR/intros/intros.ini: `[leagues]` / `[teams]`, `id = runout|anthem`, a team's own line first. Not listed or no file: the league as it is.
 - Checked (cloud, Linux): hooks apply to the user's lifted ppu_recomp_061 / 201 and are idempotent; both lifted functions agree with the file and with each other for leagues 0..31, without a file they answer as stock, forced modes unchanged, a team line wins. Not played yet.
+
+## #428 Skip the pregame intro, by arena, team or league (nhl/port/nhl_intro.cpp, tools/nhl_hooks.py INTRO-SKIP; 2027-01-02)
+- User request: some ported stadiums have broken intros; a choice to skip the intro, by arena.
+- Stock: the match states are at 0x024D9190. STORYTELLER (func_013E6204) goes on to PRE_FACEOFF when no scene script is running (func_01405374). func_013FFE4C starts the pregame script through func_013FB754 (script id in r4: 0x28 usual, 0x29 banner raising, 0x2A / 0x2B Winter Classic) and itself starts none for online games.
+- Fix: func_013FB754 returns at its entry for those four ids when intros.ini says `skip`. New section `[arenas]`, by the number in stadium_<id>_container_0.rpsgl (match [0x0222FF14] +0x2C, u16 +0x60); an arena's line wins over the team's, a team's over the league's. All sections take `runout`, `anthem` and `skip`. The log names arena, team, league and the intro at each start.
+- Checked (cloud, Linux): the lists and their order against a model of both lifted list functions, skip only for the four ids, no skip without a file or a match. Not played yet.
